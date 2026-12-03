@@ -320,8 +320,11 @@ static partial class CompilerUtil {
 		}
 		
 		bool ok = Compiler.Compile(CCReason.Run, out var r, x.f);
-		if (r.role != MCRole.editorExtension) throw new ArgumentException($"'{x.f.Name}' role must be editorExtension");
 		if (!ok) return false;
+		if (r.role != MCRole.editorExtension) {
+			Compiler.print.it($"<>Error: cannot run {(post?"post":"pre")}Build script {x.f.SciLink()}. It's role must be editorExtension.");
+			return false;
+		}
 		
 		PrePostBuild.Info = new(outFile, outPath, f.ItemPath, m.Role.ToString(), m.Optimize, m.Platform.ToString(), !post, publish);
 		try { EditorExtension.Run_(r.file, args, handleExceptions: false); }

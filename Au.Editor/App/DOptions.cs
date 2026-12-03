@@ -441,7 +441,7 @@ Example:
 				if (stylesChanged) { savedTheme = SciTheme.Current; theme = savedTheme with { }; }
 				
 				if (fontFind.Apply(ref App.Settings.font_find) || stylesOrThemeChanged) Panels.Find.CodeStylesChanged_();
-				if (fontOutput.Apply(ref App.Settings.font_output)) Panels.Output.Scintilla.AaSetStyles();
+				if (fontOutput.Apply(ref App.Settings.font_output)) Panels.Output.ApplyNewStyles();
 			};
 			
 			_OpenTheme(SciTheme.Current);

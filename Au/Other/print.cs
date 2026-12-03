@@ -44,7 +44,12 @@ public static partial class print {
 	public static bool ignoreConsole { get; set; }
 	
 	/// <summary>
-	/// Clears the output window or console text (if <see cref="isWritingToConsole"/>) or log file (if <see cref="logFile"/> not <c>null</c>).
+	/// Gets or sets the default channel that is used when this process calls <c>print.it</c> etc and the text goes to the <b>Output</b> panel (not console etc).
+	/// </summary>
+	public static PrintChannel defaultChannel { get; set; }
+	
+	/// <summary>
+	/// Clears text in the output panel or console (if <see cref="isWritingToConsole"/>) or log file (if <see cref="logFile"/> not <c>null</c>).
 	/// </summary>
 	public static void clear() {
 		if (logFile != null) {
@@ -54,12 +59,12 @@ public static partial class print {
 		} else if (qm2.use) {
 			qm2.clear();
 		} else {
-			_ServerAction(PrintServerMessageType.Clear);
+			ServerAction_(defaultChannel, PrintServerMessageType.Clear);
 		}
 	}
 	
 	/// <summary>
-	/// Scrolls the output window or console to the top.
+	/// Scrolls text in the output panel or console to the top.
 	/// </summary>
 	public static void scrollToTop() {
 		if (logFile != null) {
@@ -67,12 +72,12 @@ public static partial class print {
 			_ConsoleAction(PrintServerMessageType.ScrollToTop);
 		} else if (qm2.use) {
 		} else {
-			_ServerAction(PrintServerMessageType.ScrollToTop);
+			ServerAction_(defaultChannel, PrintServerMessageType.ScrollToTop);
 		}
 	}
 	
 	/// <summary>
-	/// Scrolls the output window to the start of the last mark with the specified name.
+	/// Scrolls text in the output panel to the start of the last mark with the specified name.
 	/// </summary>
 	/// <param name="mark">Mark name.</param>
 	/// <example>
@@ -84,17 +89,16 @@ public static partial class print {
 	/// ]]></code>
 	/// </example>
 	public static void scrollTo(string mark) {
-		ArgumentNullException.ThrowIfNullOrEmpty(mark);
 		if (logFile != null) {
 		} else if (isWritingToConsole) {
 		} else if (qm2.use) {
 		} else {
-			_ServerAction(PrintServerMessageType.ScrollTo, mark);
+			ServerAction_(defaultChannel, PrintServerMessageType.ScrollTo, mark: mark);
 		}
 	}
 	
 	/// <summary>
-	/// Replaces text in the output window in the range of the last mark with the specified name.
+	/// Replaces text in the output panel in the range of the last mark with the specified name.
 	/// </summary>
 	/// <param name="mark">Mark name.</param>
 	/// <param name="newText">The replacement text. Tags not supported.</param>
@@ -105,38 +109,18 @@ public static partial class print {
 	/// ]]></code>
 	/// </example>
 	public static void replace(string mark, string newText) {
-		ArgumentException.ThrowIfNullOrEmpty(mark);
 		if (logFile != null) {
 		} else if (isWritingToConsole) {
 		} else if (qm2.use) {
 		} else {
-			_ServerAction(PrintServerMessageType.Replace, mark, newText ?? "");
+			ServerAction_(defaultChannel, PrintServerMessageType.Replace, newText ?? "", mark: mark);
 		}
-	}
-	
-	[MethodImpl(MethodImplOptions.NoInlining)] //avoid loading System.Console.dll
-	static void _ConsoleAction(PrintServerMessageType action) {
-		try {
-			switch (action) {
-			case PrintServerMessageType.Clear:
-				//exception if redirected, it is documented.
-				//if (!Console.IsOutputRedirected) Console.Clear(); //no, Clear does something more than if(IsOutputRedirected)
-				Console.Clear();
-				break;
-			case PrintServerMessageType.ScrollToTop:
-				Console.SetCursorPosition(0, 0);
-				break;
-			}
-		}
-		catch { }
 	}
 	
 	/// <summary>
-	/// Writes string to the output.
+	/// Writes string.
 	/// </summary>
 	/// <remarks>
-	/// Appends newline (<c>"\r\n"</c>), unless text is like <c>"&lt;&gt;text&lt;nonl&gt;"</c>.
-	/// 
 	/// Can display links, colors, images, etc. More info: [](xref:output_tags).
 	/// 
 	/// Where the text goes:
@@ -152,21 +136,23 @@ public static partial class print {
 	}
 	
 	/// <summary>
-	/// Writes value of any type to the output.
+	/// Writes value of any type.
 	/// </summary>
 	/// <param name="value">Value of any type. If <c>null</c>, writes <c>"null"</c>.</param>
 	/// <remarks>
+	/// Calls <see cref="util.toString(object, bool)"/> to convert to string.
+	/// 
 	/// If the type is unsigned integer (<c>uint</c>, <c>ulong</c>, <c>ushort</c>, <c>byte</c>, <c>nuint</c>), writes in hexadecimal format with prefix <c>"0x"</c>, unless <see cref="noHex"/> <c>true</c>.
 	/// 
 	/// This overload is used for all types except: strings, arrays, generic collections. They have own overloads; to use this function need to cast to object.
-	/// For <see cref="Span{T}"/> and other ref struct types use <c>print.it(x.ToString());</c>.
+	/// To write a <see cref="Span{T}"/> or other ref struct value use <c>value.ToString();</c>.
 	/// </remarks>
 	public static void it(object value) {
 		it(util.toString(value));
 	}
 	
 	/// <summary>
-	/// Writes interpolated string to the output.
+	/// Writes interpolated string.
 	/// </summary>
 	/// <param name="value">Interpolated string. Can contain <c>:print</c> format like in the example, to display the value like <see cref="it(object)"/>.</param>
 	/// <example>
@@ -177,11 +163,11 @@ public static partial class print {
 	/// ]]></code>
 	/// </example>
 	public static void it(InterpolatedString value) {
-		writer.WriteLine(value.GetFormattedText());
+		it(value.GetFormattedText());
 	}
 	
 	/// <summary>
-	/// Writes an array or generic collection to the output.
+	/// Writes an array or generic collection.
 	/// </summary>
 	/// <param name="value">
 	/// Array or generic collection of any type.
@@ -192,30 +178,19 @@ public static partial class print {
 	/// <br/>• Other - multiple lines.
 	/// </param>
 	public static void it<T>(IEnumerable<T> value) {
-		if (value is char[] or byte[]) print.it(util.toString(value));
-		else list("\r\n", value);
+		it(value is char[] or byte[]? util.toString(value) : util.toList("\r\n", value));
 	}
 	
 	/// <summary>
-	/// Writes an array or generic collection to the output, as a list of items separated by <i>separator</i>.
+	/// Writes an array or generic collection, as a list of items separated by <i>separator</i>.
 	/// </summary>
 	/// <param name="value">Array or generic collection of any type. If <c>null</c>, writes <c>"null"</c>.</param>
 	public static void list<T>(string separator, IEnumerable<T> value) {
-		string s = "null";
-		if (value != null)
-			using (new StringBuilder_(out var b)) {
-				bool once = false;
-				foreach (var v in value) {
-					if (!once) once = true; else b.Append(separator);
-					util.toString(b, v, compact: true);
-				}
-				s = b.ToString();
-			}
-		print.it(s);
+		it(util.toList(separator, value));
 	}
 	
 	/// <summary>
-	/// Writes multiple arguments of any type to the output, using separator <c>", "</c>.
+	/// Writes multiple arguments of any type, using separator <c>", "</c>.
 	/// </summary>
 	/// <remarks>
 	/// If a value is <c>null</c>, writes <c>"null"</c>.
@@ -226,7 +201,7 @@ public static partial class print {
 	}
 	
 	/// <summary>
-	/// Writes multiple arguments of any type to the output, using <i>separator</i>.
+	/// Writes multiple arguments of any type, using <i>separator</i>.
 	/// </summary>
 	/// <inheritdoc cref="it(object, object, object[])"/>
 	public static void list(string separator, object value1, object value2, params object[] more) {
@@ -234,7 +209,7 @@ public static partial class print {
 	}
 	
 	/// <summary>
-	/// Writes binary data to the output, formatted like in a hex editor.
+	/// Writes binary data, formatted like in a hex editor.
 	/// </summary>
 	/// <param name="value"></param>
 	/// <param name="columns">The number of bytes in a row.</param>
@@ -247,8 +222,9 @@ public static partial class print {
 	/// </summary>
 	/// <remarks>
 	/// If you want to redirect or modify or just monitor output text, use code like in the example. It is known as "output redirection".
-	/// Redirection is applied to whole process, not just this thread.
-	/// Redirection affects <see cref="it"/>, <see cref="redirectConsoleOutput"/> and <see cref="redirectDebugOutput"/>. It does not affect <see cref="directly"/> and <see cref="clear"/>.
+	/// 
+	/// Redirection is applied to <see cref="it"/> and other methods that write text, except <see cref="directly"/> and <see cref="replace"/>. Also <see cref="redirectConsoleOutput"/> and <see cref="redirectDebugOutput"/>. Not <see cref="clear"/>. Not applied to methods of <see cref="PrintChannel"/>, but you can assign a <c>PrintChannel</c> to <see cref="defaultChannel"/> and call <c>print.it</c> etc.
+	/// 
 	/// Don't call <see cref="it"/> in method <c>WriteLine</c> of your writer class. It would call itself and create stack overflow. Call <see cref="directly"/>, like in the example.
 	/// </remarks>
 	/// <example>
@@ -256,9 +232,15 @@ public static partial class print {
 	/// print.writer = new OutputWriterWithTime();
 	/// 
 	/// print.it("test");
+	/// print.it("<><c blue>test<>");
 	/// 
 	/// class OutputWriterWithTime :TextWriter {
-	/// 	public override void WriteLine(string value) { print.directly(DateTime.Now.ToString("T") + ".  " + value); }
+	/// 	public override void WriteLine(string value) {
+	/// 		var dt = DateTime.Now.ToString("T");
+	/// 		var s = value.Starts("<>") ? $"<>{dt}.  {value[2..]}" : $"{dt}.  {value}";
+	/// 		print.directly(s);
+	/// 	}
+	/// 	
 	/// 	public override Encoding Encoding => Encoding.Unicode;
 	/// }
 	/// ]]></code>
@@ -284,53 +266,38 @@ public static partial class print {
 		if (logFile != null) _WriteToLogFile(value);
 		else if (isWritingToConsole) _ConsoleWriteLine(value);
 		else if (qm2.use) qm2.write(value);
-		else _ServerWrite(value);
+		else ServerWrite_(defaultChannel, value);
+	}
+	
+	/// <inheritdoc cref="PrintChannel.warning(string, int, string)"/>
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	public static void warning(string text, int showStackFromThisFrame = 0, string prefix = "<>Warning: ") {
+		new PrintChannel().warning(text, showStackFromThisFrame < 0 ? showStackFromThisFrame : showStackFromThisFrame + 1, prefix);
+	}
+	
+	/// <inheritdoc cref="PrintChannel.warning(Exception, string)"/>
+	public static void warning(Exception e, string prefix = "<>Warning: ") {
+		new PrintChannel().warning(e, prefix);
 	}
 	
 	[MethodImpl(MethodImplOptions.NoInlining)] //avoid loading System.Console.dll
 	static void _ConsoleWriteLine(string value) => Console.WriteLine(value);
 	
-	/// <summary>
-	/// Writes a warning text to the output.
-	/// By default appends the stack trace.
-	/// </summary>
-	/// <param name="text">Warning text.</param>
-	/// <param name="showStackFromThisFrame">If >= 0, appends the stack trace, skipping this number of frames. Default 0. Does not append if <i>text</i> looks like a stack trace.</param>
-	/// <param name="prefix">Text before <i>text</i>. Default <c>"&lt;&gt;Warning: "</c>.</param>
-	/// <remarks>
-	/// Calls <see cref="print.it"/>.
-	/// Does not show more than 1 warning/second, unless <c>opt.warnings.Verbose == true</c> (see <see cref="OWarnings.Verbose"/>).
-	/// To disable some warnings, use code <c>opt.warnings.Disable("warning text wildcard");</c> (see <see cref="OWarnings.Disable"/>).
-	/// </remarks>
-	/// <seealso cref="OWarnings"/>
-	[MethodImpl(MethodImplOptions.NoInlining)]
-	public static void warning(string text, int showStackFromThisFrame = 0, string prefix = "<>Warning: ") {
-		if (opt.warnings.IsDisabled(text)) return;
-		
-		if (!opt.warnings.Verbose) {
-			var t = Environment.TickCount64;
-			if (t - s_warningTime < 1000) return;
-			s_warningTime = t;
+	[MethodImpl(MethodImplOptions.NoInlining)] //avoid loading System.Console.dll
+	static void _ConsoleAction(PrintServerMessageType action) {
+		try {
+			switch (action) {
+			case PrintServerMessageType.Clear:
+				//exception if redirected, it is documented.
+				//if (!Console.IsOutputRedirected) Console.Clear(); //no, Clear does something more than if(IsOutputRedirected)
+				Console.Clear();
+				break;
+			case PrintServerMessageType.ScrollToTop:
+				Console.SetCursorPosition(0, 0);
+				break;
+			}
 		}
-		
-		string s = text ?? "";
-		if (showStackFromThisFrame >= 0 && !(s.Contains("\n   at ") && s.RxIsMatch(@"Exception: .*\R   at "))) { //include stack unless text contains stack
-			var x = new StackTrace(showStackFromThisFrame + 1, true);
-			var st = x.ToString(); var rn = st.Ends('\n') ? "" : "\r\n";
-			s = $"{prefix}{s} <fold><\a>\r\n{st}{rn}</\a></fold>";
-		} else s = prefix + s;
-		
-		it(s);
-	}
-	static long s_warningTime;
-	
-	/// <summary>
-	/// Writes an exception warning to the output.
-	/// </summary>
-	/// <inheritdoc cref="warning(string, int, string)"/>
-	[MethodImpl(MethodImplOptions.NoInlining)]
-	public static void warning(Exception e, string prefix = "<>Warning: ") {
-		warning(e.ToString(), -1, prefix);
+		catch { }
 	}
 	
 	/// <summary>
@@ -433,7 +400,7 @@ public static partial class print {
 					}
 					var logf = _logFile;
 					_logFile = null;
-					print.warning($"Failed to create or open log file '{logf}'. {lastError.messageFor(e)}");
+					warning($"Failed to create or open log file '{logf}'. {lastError.messageFor(e)}");
 					directly(s);
 					return;
 				}
@@ -502,7 +469,7 @@ public static partial class print {
 			if (!ok) {
 				string emsg = lastError.message;
 				logFile = null;
-				print.warning($"Failed to write to log file '{_name}'. {emsg}");
+				warning($"Failed to write to log file '{_name}'. {emsg}");
 				directly(s);
 				//Debug.Assert(false);
 			}
@@ -658,13 +625,13 @@ public static partial class print {
 		/// <summary>
 		/// Converts multiple values of any type to <c>string</c> like <see cref="list(string, object, object, object[])"/>.
 		/// </summary>
-		public static string toList(string sep, object value1, object value2, params object[] more) {
+		public static string toList(string separator, object value1, object value2, params object[] more) {
 			if (more == null) more = s_oaNull; //workaround for: if the third argument is null, we receive null and not object[] { null }
 			else if (more.GetType() != typeof(object[])) more = new object[] { more }; //workaround for: if the third argument is an array, prints its elements without { }. If empty array, prints nothing (even no comma). With this workaround - only if object[], which is rare; and it's good, because may be used in a wrapper function that passes its 'params object[]' parameter here.
 			
 			using (new StringBuilder_(out var b)) {
 				for (int i = 0, n = 2 + more.Length; i < n; i++) {
-					if (i > 0) b.Append(sep);
+					if (i > 0) b.Append(separator);
 					util.toString(b, i == 0 ? value1 : (i == 1 ? value2 : more[i - 2]), compact: true);
 				}
 				return b.ToString();
@@ -677,6 +644,24 @@ public static partial class print {
 			}
 		}
 		static readonly object[] s_oaNull = { null };
+		
+		/// <summary>
+		/// Converts an array or generic collection to <c>string</c>.
+		/// </summary>
+		/// <param name="value">Array or generic collection of any type. If <c>null</c>, returns <c>"null"</c>.</param>
+		public static string toList<T>(string separator, IEnumerable<T> value) {
+			string s = "null";
+			if (value != null)
+				using (new StringBuilder_(out var b)) {
+					bool once = false;
+					foreach (var v in value) {
+						if (!once) once = true; else b.Append(separator);
+						util.toString(b, v, compact: true);
+					}
+					s = b.ToString();
+				}
+			return s;
+		}
 		
 		/// <summary>
 		/// Converts binary data to a hexadecimal + characters string, similar to the format used in hex editors.

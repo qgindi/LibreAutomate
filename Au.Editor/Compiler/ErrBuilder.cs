@@ -110,7 +110,7 @@ class ErrBuilder {
 		//errors and warnings
 		_b.Append(s);
 		
-		print.it(_b.ToString());
+		Compiler.print.it(_b.ToString());
 		Clear();
 	}
 	

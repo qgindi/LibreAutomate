@@ -491,7 +491,7 @@ More info in app help topic "Code editor".
 	
 	[Command("T\x2009T", target = "", tooltip = "Triggers and toolbars")]
 	public static class TT {
-		[Command('k'/*, separator = true*/)]
+		[Command('k')]
 		public static void Hotkey_triggers() { TriggersAndToolbars.Edit(@"Triggers\Hotkey triggers.cs"); }
 		
 		[Command]
@@ -632,19 +632,22 @@ More info in app help topic "Code editor".
 		[Command(separator = true, target = "Output")]
 		public static class Output {
 			[Command("Clear", keysText = "M-click")]
-			public static void Output_clear() { Panels.Output.Clear(); }
+			public static void Output_clear() { Panels.Output.Current.Clear(); }
 			
 			[Command("Copy", keysText = "Ctrl+C")]
-			public static void Output_copy() { Panels.Output.Copy(); }
+			public static void Output_copy() { Panels.Output.Current.Copy(); }
 			
 			[Command("History")]
 			public static void Output_history() { Panels.Output.History(); }
 			
 			[Command("Wrap lines", separator = true, checkable = true)]
-			public static void Output_wrap_lines() { Panels.Output.WrapLines ^= true; }
+			public static void Output_wrap_lines() { Panels.Output.ToggleWrapLines(); }
 			
 			[Command("White space", checkable = true)]
-			public static void Output_white_space() { Panels.Output.WhiteSpace ^= true; }
+			public static void Output_white_space() { Panels.Output.ToggleWhiteSpace(); }
+			
+			[Command("Close channel", separator = true, keysText = "M-click")]
+			public static void Output_close_channel() { Panels.Output.CloseChannel(); }
 		}
 	}
 	

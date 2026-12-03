@@ -44,7 +44,11 @@ class DPortable : KDialogWindow {
 	
 	_Dir _dApp, _dWs, _dSett, _dScript, _dDoc, _dRoaming;
 	
+	static PrintChannel print = new("Portable LA setup");
+	
 	DPortable() {
+		print.clear();
+		
 		if (App.Settings.portable_dir.NE() && folders.RemovableDrive0.Path is string drive) App.Settings.portable_dir = drive + @"PortableApps\LibreAutomate";
 		if (App.Settings.portable_skip.Lenn_() != 6) App.Settings.portable_skip = ["\\SDK\r\n\\Git", ".git\r\n\\exe", "", "", ".git", ""];
 		
@@ -144,7 +148,7 @@ class DPortable : KDialogWindow {
 			
 			//download .NET runtime for other CPU architecture
 			try {
-				DotnetUtil.DownloadNetRuntimes(isArm ? "x64" : "arm64", toDotnetOther);
+				DotnetUtil.DownloadNetRuntimes(isArm ? "x64" : "arm64", toDotnetOther, print);
 			}
 			catch (Exception ex) {
 				string arch = isArm ? "x64" : "Arm64";

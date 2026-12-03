@@ -10,39 +10,42 @@ namespace LA;
 class XPublish {
 	MetaComments _meta;
 	string _csprojDir, _csprojFile;
+	static PrintChannel print = Compiler.print;
 	
 	public async void Publish() {
 		var cmd = App.Commands[nameof(Menus.Run.Publish)];
 		if (!cmd.Enabled) return;
 		cmd.Enable(false);
-		try {
-			var b = new wpfBuilder("Publish").WinSize(300).WinProperties(resizeMode: ResizeMode.NoResize, showInTaskbar: false);
-			b.R.Add(out KCheckBox cSingle, "Single file").Checked(0 == (1 & App.Settings.publish));
-			b.R.Add(out CheckBox cSelfExtract, "Self-extract").Margin(20)
-				.xBindCheckedEnabled(cSingle)
-				.Tooltip("""
+		
+		var b = new wpfBuilder("Publish").WinSize(300).WinProperties(resizeMode: ResizeMode.NoResize, showInTaskbar: false);
+		b.R.Add(out KCheckBox cSingle, "Single file").Checked(0 == (1 & App.Settings.publish));
+		b.R.Add(out CheckBox cSelfExtract, "Self-extract").Margin(20)
+			.xBindCheckedEnabled(cSingle)
+			.Tooltip("""
 Checked - use <IncludeAllContentForSelfExtract>. Adds all files to exe. Will extract all (including .NET dlls) to a temporary directory.
 Unchecked - adds only .NET dlls to exe. Native dlls and other files (if any) will live in the exe's directory. Will use .NET dlls without extracting.
 Indeterminate - use <IncludeNativeLibrariesForSelfExtract>. Adds all dlls to exe. Will extract native dlls, and use .NET dlls without extracting.
 """)
-				.Checked((App.Settings.publish >>> 8 & 3) switch { 1 => false, 2 => true, _ => null }, threeState: true);
-			b.R.Add(out KCheckBox cNet, "Add .NET Runtime").Checked(0 != (2 & App.Settings.publish));
-			b.R.Add(out KCheckBox cR2R, "ReadyToRun").Checked(0 != (4 & App.Settings.publish));
-			b.R.Add("Platform", out ComboBox cbPlatform).Width(100, "L").Items("x64|arm64|x86").Select(Math.Clamp(App.Settings.publish >>> 4 & 3, 0, 2));
-			b.R.Add(out TextBlock tProgress).Hidden(null);
-			b.R.StartOkCancel().AddOkCancel(out var bOK, out _, out _).xAddDialogHelpButtonAndF1("editor/Creating exe programs").End();
-			b.End();
-			
-			DotnetUtil.MissingSdkUI(b.Window, [bOK]);
-			
-			if (!b.ShowDialog(App.Wmain)) return;
-			
-			int platform = cbPlatform.SelectedIndex;
-			App.Settings.publish = (cSingle.IsChecked ? 0 : 1) | (cNet.IsChecked ? 2 : 0) | (cR2R.IsChecked ? 4 : 0) | ((cSelfExtract.IsChecked switch { false => 1, true => 2, _ => 0 }) << 8) | (platform << 4);
-			//TODO3: maybe support publish profiles like in VS: <PublishProfileFullPath>
-			
-			print.it($"<><lc YellowGreen>Building program files for publishing. Please wait until DONE.<>");
-			
+			.Checked((App.Settings.publish >>> 8 & 3) switch { 1 => false, 2 => true, _ => null }, threeState: true);
+		b.R.Add(out KCheckBox cNet, "Add .NET Runtime").Checked(0 != (2 & App.Settings.publish));
+		b.R.Add(out KCheckBox cR2R, "ReadyToRun").Checked(0 != (4 & App.Settings.publish));
+		b.R.Add("Platform", out ComboBox cbPlatform).Width(100, "L").Items("x64|arm64|x86").Select(Math.Clamp(App.Settings.publish >>> 4 & 3, 0, 2));
+		b.R.Add(out TextBlock tProgress).Hidden(null);
+		b.R.StartOkCancel().AddOkCancel(out var bOK, out _, out _).xAddDialogHelpButtonAndF1("editor/Creating exe programs").End();
+		b.End();
+		
+		DotnetUtil.MissingSdkUI(b.Window, [bOK]);
+		
+		if (!b.ShowDialog(App.Wmain)) return;
+		
+		int platform = cbPlatform.SelectedIndex;
+		App.Settings.publish = (cSingle.IsChecked ? 0 : 1) | (cNet.IsChecked ? 2 : 0) | (cR2R.IsChecked ? 4 : 0) | ((cSelfExtract.IsChecked switch { false => 1, true => 2, _ => 0 }) << 8) | (platform << 4);
+		//TODO3: maybe support publish profiles like in VS: <PublishProfileFullPath>
+		
+		using var pco = new Compiler.PrintClearOnce();
+		print.it($"<><lc YellowGreen>Building program files for publishing. Please wait until DONE.<>");
+		
+		try {
 			bool singleFile = cSingle.IsChecked; bool? selfExtract = cSelfExtract.IsChecked;
 			if (!_CreateCsproj(singleFile: singleFile, selfExtract, selfContained: cNet.IsChecked, readyToRun: cR2R.IsChecked, platform)) return;
 			
@@ -82,7 +85,10 @@ Indeterminate - use <IncludeNativeLibrariesForSelfExtract>. Adds all dlls to exe
 		var buildDir = _csprojDir + @"\.build";
 		var cl = $@"publish ""{_csprojFile}"" -c Release -o ""{outDir}"" --artifacts-path ""{buildDir}"" -v q";
 		print.it($"<><c blue>dotnet {cl}<>");
-		if (0 != run.console(DotnetUtil.DotnetExe, cl)) { print.it("Failed"); return false; }
+		if (0 != run.console(_ConsoleOutput, DotnetUtil.DotnetExe, cl)) {
+			print.it("Failed");
+			return false;
+		}
 		print.it($@"<>{_meta.Name} -> <explore>{outDir}\{_meta.Name}.exe<>");
 		
 		filesystem.delete(buildDir, FDFlags.CanFail);
@@ -104,7 +110,21 @@ Indeterminate - use <IncludeNativeLibrariesForSelfExtract>. Adds all dlls to exe
 		if (dirExisted) filesystem.more.notifyShell(SCNEvent.UPDATEDIR, outDir);
 		
 		return true;
+		
+		void _ConsoleOutput(string s) {
+			int n = s.Length, nn = _csprojFile.Length + 1;
+			if (n > nn + 10 && s[^1] == ']' && s.Eq(^nn..^1, _csprojFile) && s.Eq(n - nn - 2, " [")) n -= nn + 2; //ends with " [_csprojFile]"?
+			_rx1 ??= new regexp(@"^(.+?)\((\d+),(\d+)\): ((?:error|warning) \w+): ((?s).+)");
+			if (_rx1.Match(s, out var m, ..n)) {
+				string path = m[1].Value, line = m[2].Value, pos = m[3].Value, error = m[4].Value, color = error[0] == 'e' ? "red" : "green", message = m[5].Value;
+				var f = App.Model.FindByFilePath(path, FNFind.CodeFile);
+				if (f != null) path = f.SciLink(line.ToInt(), pos.ToInt());
+				s = $"<>{path}({line},{pos}): <c {color}><\a>{error}</\a><>: <\a>{message}</\a>";
+			}
+			print.it(s);
+		}
 	}
+	regexp _rx1;
 	
 	bool _CreateCsproj(bool singleFile, bool? selfExtract, bool selfContained, bool readyToRun, int platform) {
 		App.Model.Save.TextNowIfNeed(onlyText: true);

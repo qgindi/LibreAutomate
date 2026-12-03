@@ -458,7 +458,7 @@ class RunningTasks {
 				_EndTask(running);
 				break;
 			default: //warn
-				print.it($"<>Cannot start {f.SciLink()} because it is running. You may want to <+properties {f.IdStringWithWorkspace}>change<> <c green>ifRunning<>.");
+				print.it($"<>Cannot start {f.SciLink()} because it is running. You may want to <+DProperties {f.IdStringWithWorkspace}>change<> <c green>ifRunning<>.");
 				break;
 			}
 			return 0;

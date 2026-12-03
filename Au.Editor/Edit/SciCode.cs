@@ -39,7 +39,7 @@ partial class SciCode : KScintilla {
 		Call(SCI_SETMARGINBACKN, SciTheme.Margin.Images, Api.GetSysColor(Api.COLOR_BTNFACE));
 		aaaMarginSetWidth(SciTheme.Margin.Images, 0);
 		
-		aaaMarginSetType(SciTheme.Margin.Markers, SC_MARGIN_COLOUR, markersMask: 0x1FFFFFF, sensitive: true, cursorArrow: true);
+		aaaMarginSetType(SciTheme.Margin.Markers, SC_MARGIN_COLOUR, markersMask: 0x1FFFFFF, sensitive: true);
 		aaaMarginSetWidth(SciTheme.Margin.Markers, 16);
 		
 		aaaMarginSetType(SciTheme.Margin.LineNumbers, SC_MARGIN_NUMBER);
@@ -117,7 +117,7 @@ partial class SciCode : KScintilla {
 				print.it($@"<>Note: text of {_fn.Name} contains unusual line end characters. <+badNL s>Show<>, <+badNL h>hide<>, <+badNL f>fix<>.");
 				if (!s_badNewlines) {
 					s_badNewlines = true;
-					Panels.Output.Scintilla.AaTags.AddLinkTag("+badNL", static s1 => {
+					Panels.Output.Default.AaTags.AddLinkTag("+badNL", static s1 => {
 						var doc = Panels.Editor.ActiveDoc;
 						if (doc != null) {
 							if (s1.Starts('f')) {

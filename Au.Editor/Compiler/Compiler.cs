@@ -17,6 +17,34 @@ namespace LA;
 /// </summary>
 partial class Compiler {
 	/// <summary>
+	/// The output channel used by this class (and classes it uses) and <see cref="XPublish"/>.
+	/// </summary>
+	public static readonly PrintChannel print = new("Compiler", false, "*VaadinIcons.Compile" + EdIcons.black);
+	
+	/// <summary>
+	/// The ctor clears the compiler's output channel, unless used recursively.
+	/// Use like using <c>using var pco = new PrintClearOnce();</c>.
+	/// </summary>
+	public struct PrintClearOnce : IDisposable {
+		static int s_recursion;
+		
+		public PrintClearOnce() {
+			if (0 == s_recursion++) {
+				//The compilation may take several s. The user should see cleared output during that time. Can't just call print.clear(), because it's async.
+				if (Panels.Output.FindChannel(print.Name) is { } ch) { //clear directly, and paint synchronously
+					ch.Clear();
+					Api.UpdateWindow(ch.AaWnd);
+				}
+				print.clear(); //also sync with the queue. Although unlikely, but possibly some messages from previous compilation are in the queue.
+			}
+		}
+		
+		public void Dispose() {
+			s_recursion--;
+		}
+	}
+	
+	/// <summary>
 	/// Compiles C# file or project if need.
 	/// Returns false if fails (C# errors etc).
 	/// </summary>
@@ -50,7 +78,9 @@ partial class Compiler {
 			}
 			return true;
 		} else {
-			//print.it("COMPILE");
+			using var pco = new PrintClearOnce();
+			//print.it("<><c red>COMPILE<>", reason, f);
+			
 			Action aFinally = null;
 			try {
 				var c = new Compiler();
@@ -297,12 +327,12 @@ partial class Compiler {
 						print.warning($"Library name '{_meta.Name}' should not be used. Rename the C# file.", -1);
 				}
 				
-				if (notInCache) print.it($"<>Compiled {f.SciLink()} -> <explore>{outFile}<>");
+				if (notInCache) print.it($"<>Compiled {f.SciLink()} -> <explore {outFile}>{fileName}<> at {DateTime.Now:T}");
 			}
 			
 			if (App.Settings.comp_printCompiled != false && !notInCache)
 				if (App.Settings.comp_printCompiled == true || reason == CCReason.CompileAlways)
-					print.it($"<>Compiled {f.SciLink()}");
+					print.it($"<>Compiled {f.SciLink()} at {DateTime.Now:T}");
 		}
 		
 		r.name = _meta.Name;
@@ -948,16 +978,16 @@ partial class Compiler {
 	//	var asm = System.Runtime.Loader.AssemblyLoadContext.Default.LoadFromAssemblyPath(folders.ThisAppBS + @"Roslyn\Microsoft.Interop.LibraryImportGenerator.dll");
 	//	var genType = asm.GetType("Microsoft.Interop.LibraryImportGenerator");
 	//	var generator = (IIncrementalGenerator)Activator.CreateInstance(genType);
-		
+	
 	//	// 2. Build the driver
 	//	GeneratorDriver driver = CSharpGeneratorDriver.Create(
 	//		new[] { generator.AsSourceGenerator() },
 	//		parseOptions: parseOptions /* the same ParseOptions as your syntax trees */);
-		
+	
 	//	// 3. Run it against your compilation (before emitting)
 	//	driver = driver.RunGeneratorsAndUpdateCompilation(
 	//		_compilation, out var newCompilation, out var diagnostics);
-		
+	
 	//	_compilation = newCompilation as CSharpCompilation;
 	//}
 	

@@ -354,7 +354,7 @@ public unsafe class regexp {
 	
 	/// <summary>
 	/// Returns <c>true</c> if string <i>s</i> matches this regular expression.
-	/// Gets whole match or some group, as <see cref="RXGroup"/> (index, length, value).
+	/// Gets whole match or some group, as <see cref="RXGroup"/> (start, end, value).
 	/// </summary>
 	/// <returns>
 	/// <br/>• If full match, returns <c>true</c>, and <i>result</i> contains the match or the specified group.
@@ -637,7 +637,7 @@ public unsafe class regexp {
 	}
 	
 	/// <summary>
-	/// Finds all match instances of the regular expression. Gets array of <see cref="RXGroup"/> (index, length, value).
+	/// Finds all match instances of the regular expression. Gets array of <see cref="RXGroup"/> (start, end, value).
 	/// </summary>
 	/// <returns><c>true</c> if found 1 or more matches.</returns>
 	/// <param name="result">Receives all found matches.</param>
@@ -654,6 +654,14 @@ public unsafe class regexp {
 		result = FindAllG(s, group, range, matchFlags).ToArray();
 		return result.Length != 0;
 	}
+	
+	//TODO: add a FindAll method like Regex.EnumerateMatches but with submatches.
+	/*
+	public IEnumerable<RXMatchInfo> FindAll(string s, Span<StartEnd> groups, Range? range = null, RXMatchFlags matchFlags = 0) {
+		
+	}
+
+	*/
 	
 	int _Replace(string s, out string result, string repl, Func<RXMatch, string> replFunc, int maxCount, Range? range, RXMatchFlags matchFlags) {
 		StringBuilder b = null;

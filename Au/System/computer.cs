@@ -22,10 +22,15 @@ namespace Au {
 				return t / 10000;
 			}
 		}
-
-		//public static void setTime(DateTime time) {
-
-		//}
+		
+		/// <summary>
+		/// Gets the time of the last input event (mouse, keyboard, etc) in this user session. Useful for input idle detection.
+		/// </summary>
+		/// <value>The return value is milliseconds since the system started, and can be compared with <see cref="Environment.TickCount64"/>.</value>
+		/// <remarks>
+		/// Calls API <ms>GetLastInputInfo</ms>; more info there.
+		/// </remarks>
+		public static long tickCountOfLastInput => Api.GetLastInputTime();
 
 		/// <summary>
 		/// Initiates computer shutdown or restart operation.

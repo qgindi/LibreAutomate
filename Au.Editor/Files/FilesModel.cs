@@ -513,7 +513,7 @@ partial class FilesModel {
 				print.warning(@"Cannot use class file 'global.cs', because multiple exist, and none of them is \Classes\global.cs (default location).", -1);
 			} else if (!_noGlobalCsWarning) {
 				_noGlobalCsWarning = true;
-				Panels.Output.Scintilla.AaTags.AddLinkTag("+restoreGlobal", _ => AddMissingDefaultFiles(globalCs: true));
+				Panels.Output.Default.AaTags.AddLinkTag("+restoreGlobal", _ => AddMissingDefaultFiles(globalCs: true));
 				print.warning("Missing class file \"global.cs\". <+restoreGlobal>Create<>.", -1, "<>");
 			}
 		}

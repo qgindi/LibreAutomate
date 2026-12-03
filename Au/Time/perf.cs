@@ -1,12 +1,8 @@
-//#define PREPAREMETHOD //now slow anyway. Does not JIT everything.
-
 namespace Au {
 	/// <summary>
 	/// Code execution time measurement with high precision (API <ms>QueryPerformanceCounter</ms>).
 	/// </summary>
-	public static unsafe class perf {
-		//info: we don't use Stopwatch. It used to load System.dll (before .NET Core, now don't know), which is slow and can make speed measurement incorrect and confusing in some cases.
-		
+	public static class perf {
 		static readonly double s_freqMCS = Api.QueryPerformanceFrequency(out long f) ? 1_000_000d / f : 0d, s_freqMS = s_freqMCS / 1000d;
 		//note: don't use static ctor. Makes some simplest functions much slower.
 		
@@ -20,10 +16,6 @@ namespace Au {
 		/// </remarks>
 		/// <seealso cref="perf"/>
 		public static long mcs { get { Api.QueryPerformanceCounter(out var t); return (long)(t * s_freqMCS); } }
-		//On current OS and hardware QueryPerformanceCounter is reliable and fast enough.
-		//Speed of 1000 calls when cold CPU: PerfMilliseconds 97, WinMillisecondsWithoutSleep 76, WinMilliseconds64/GetTickCount64 12.
-		//The double cast/multiply/cast is fast. The API is much much slower. And Math.BigMul is much slower.
-		//rejected: make corrections based on GetTickCount64. It makes slower and is not necessary.
 		
 		/// <summary>
 		/// Gets the number of milliseconds elapsed since Windows startup. Uses the high-resolution system timer (API <ms>QueryPerformanceCounter</ms>).
@@ -45,29 +37,24 @@ namespace Au {
 		/// This type is a struct (value type), and not small (184 bytes). Don't use it as a function parameter without ref. To share a variable between functions use a field in your class.
 		/// Don't need to dispose variables of this type. The <see cref="Dispose"/> function just calls <see cref="NW"/>.
 		/// </remarks>
-		public unsafe struct Instance : IDisposable {
+		public struct Instance : IDisposable {
 			static Instance() {
 				//Prevent JIT delay when calling Next etc
-#if PREPAREMETHOD
-				Jit_.Compile(typeof(Instance), "Next", "NW", "Dispose");
-#if DEBUG //else these methods are inlined
-				Jit_.Compile(typeof(perf), "Next", "NW");
-#endif
-#else
 				perf.next(); perf.nw(); perf.first(); //JIT-compiles everything we need. s_enabled prevents calling print.it etc.
 				s_enabled = true;
-#endif
-				
-				//JIT speed: 1 ms.
 			}
 			
-#if !PREPAREMETHOD
 			readonly static bool s_enabled;
-#endif
-			const int _nElem = 16;
+			const int c_nElem = 16;
 			
-			fixed long _a[_nElem];
-			fixed char _aMark[_nElem];
+			[InlineArray(c_nElem)]
+			struct _ArrayLong { long _0; }
+			
+			[InlineArray(c_nElem)]
+			struct _ArrayChar { char _0; }
+			
+			_ArrayLong _a;
+			_ArrayChar _m;
 			volatile int _counter;
 			bool _incremental;
 			int _nMeasurements; //used with incremental to display n measurements and average times
@@ -94,7 +81,7 @@ namespace Au {
 				get => _incremental;
 				set {
 					if (_incremental = value) {
-						fixed (long* p = _a) { for (int i = 0; i < _nElem; i++) p[i] = 0; }
+						_a[..].Clear();
 						_nMeasurements = 0;
 					}
 				}
@@ -102,37 +89,21 @@ namespace Au {
 			
 			/// <summary><see cref="perf.first()"/></summary>
 			public void First() {
-#if !PREPAREMETHOD
 				if (!s_enabled) return; //called by the static ctor
-#endif
 				Api.QueryPerformanceCounter(out _time0);
 				_counter = 0;
 				_nMeasurements++;
 			}
 			
-			//rejected. See comments in static.
-			///// <summary>
-			///// Calls <see cref="Cpu"/> and <see cref="First()"/>.
-			///// </summary>
-			//public void First(int timeSpeedUpCPU)
-			//{
-			//	Cpu(timeSpeedUpCPU);
-			//	First();
-			//}
-			
 			/// <summary><see cref="perf.next"/></summary>
-			public void Next(char cMark = '\0') {
-#if !PREPAREMETHOD
+			public void Next(char cMark = default) {
 				if (!s_enabled) return; //called by the static ctor
-#endif
-				int n = _counter; if (n >= _nElem) return;
+				int n = _counter; if (n >= c_nElem) return;
 				_counter++;
-				fixed (long* p = _a) {
-					Api.QueryPerformanceCounter(out long pc); long t = pc - _time0;
-					if (_incremental) p[n] += t; else p[n] = t;
-					//fixed (char* c = _aMark) c[n] = cMark;
-					char* c = (char*)(p + _nElem); c[n] = cMark;
-				}
+				Api.QueryPerformanceCounter(out long pc);
+				long t = pc - _time0;
+				if (_incremental) _a[n] += t; else _a[n] = t;
+				_m[n] = cMark;
 			}
 			
 			/// <summary>
@@ -140,7 +111,7 @@ namespace Au {
 			/// </summary>
 			/// <param name="cMark">A character to add to the results string like <c>"A=150"</c>.</param>
 			[MethodImpl(MethodImplOptions.NoInlining)]
-			public void NW(char cMark = '\0') { Next(cMark); Write(); }
+			public void NW(char cMark = default) { Next(cMark); Write(); }
 			
 			/// <summary>
 			/// Calls <see cref="NW"/>, which calls <see cref="Next"/> and <see cref="Write"/>.
@@ -163,16 +134,13 @@ namespace Au {
 				if (!_incremental) Next();
 				Write();
 			}
-			//public void Dispose() => NW();
 			
 			/// <summary>
 			/// Formats a string from time values collected by calling <see cref="First"/> and <see cref="Next"/>, and shows it in the output.
 			/// The string contains the number of microseconds of each code execution between calling <c>First</c> and each <c>Next</c>.
 			/// </summary>
 			public void Write() {
-#if !PREPAREMETHOD
 				if (!s_enabled) return; //called by the static ctor
-#endif
 				print.it(ToString());
 			}
 			
@@ -183,7 +151,7 @@ namespace Au {
 			public override string ToString() {
 				using (new StringBuilder_(out var b)) {
 					b.Append("speed:");
-					_Results(Math.Min(_counter, _nElem), b, null);
+					_Results(Math.Min(_counter, c_nElem), b, null);
 					return b.ToString();
 				}
 			}
@@ -193,7 +161,7 @@ namespace Au {
 			/// Each element is the number of microseconds of each code execution between calling <c>First</c> and each <c>Next</c>.
 			/// </summary>
 			public long[] ToArray() {
-				int n = Math.Min(_counter, _nElem);
+				int n = Math.Min(_counter, c_nElem);
 				var a = new long[n];
 				_Results(n, null, a);
 				return a;
@@ -203,34 +171,32 @@ namespace Au {
 				if (n == 0) return;
 				bool average = false; int nMeasurements = 1;
 				
-				fixed (long* p = _a) fixed (char* c = _aMark) {
-					g1:
-					double t = 0d, tPrev = 0d;
-					for (int i = 0; i < n; i++) {
-						t = s_freqMCS * p[i];
-						double d = t - tPrev; tPrev = t; //could add 0.5 to round up, but assume that QueryPerformanceCounter call time is 0 - 0.5.
-						if (average) d /= nMeasurements;
-						long dLong = (long)d;
-						if (b != null) {
-							b.Append("  ");
-							if (c[i] != '\0') b.Append(c[i]).Append('=');
-							b.Append(dLong.ToString());
-						} else {
-							a[i] = dLong;
-						}
+				g1:
+				double t = 0d, tPrev = 0d;
+				for (int i = 0; i < n; i++) {
+					t = s_freqMCS * _a[i];
+					double d = t - tPrev; tPrev = t; //could add 0.5 to round up, but assume that QueryPerformanceCounter call time is 0 - 0.5.
+					if (average) d /= nMeasurements;
+					long dLong = (long)d;
+					if (b != null) {
+						b.Append("  ");
+						if (_m[i] != default) b.Append(_m[i]).Append('=');
+						b.Append(dLong);
+					} else {
+						a[i] = dLong;
 					}
-					if (b == null) return;
-					
-					if (n > 1) {
-						if (average) t /= nMeasurements;
-						b.Append("  (").Append((long)t).Append(")");
-					}
-					
-					if (!average && _incremental && (nMeasurements = _nMeasurements) > 1) {
-						average = true;
-						b.Append(";  measured ").Append(nMeasurements).Append(" times, average");
-						goto g1;
-					}
+				}
+				if (b == null) return;
+				
+				if (n > 1) {
+					if (average) t /= nMeasurements;
+					b.Append("  (").Append((long)t).Append(")");
+				}
+				
+				if (!average && _incremental && (nMeasurements = _nMeasurements) > 1) {
+					average = true;
+					b.Append(";  measured ").Append(nMeasurements).Append(" times, average");
+					goto g1;
 				}
 			}
 			
@@ -241,8 +207,8 @@ namespace Au {
 				get {
 					int n = _counter;
 					if (n == 0) return 0;
-					if (n > _nElem) n = _nElem;
-					fixed (long* p = _a) { return (long)(s_freqMCS * p[n - 1]); }
+					if (n > c_nElem) n = c_nElem;
+					return (long)(s_freqMCS * _a[n - 1]);
 				}
 			}
 		}
@@ -251,7 +217,6 @@ namespace Au {
 		/// This static variable is used by the static functions.
 		/// </summary>
 		static Instance s_static;
-		//rejected: public. Needed for Serialize. Maybe in the future will be implemented somehow differently.
 		
 		/// <summary>
 		/// Creates and returns new <see cref="Instance"/> variable and calls its <see cref="Instance.First"/>.
@@ -293,12 +258,6 @@ namespace Au {
 		/// </summary>
 		public static void first() => s_static.First();
 		
-		//rejected. Unclear. Can confuse int timeSpeedUpCPU with char cMark.
-		///// <summary>
-		///// Calls <see cref="Cpu"/> and <see cref="First()"/>.
-		///// </summary>
-		//public static void first(int timeSpeedUpCPU) => s_static.First(timeSpeedUpCPU);
-		
 		/// <summary>
 		/// Stores current time in next element of an internal array.
 		/// </summary>
@@ -306,13 +265,13 @@ namespace Au {
 		/// Don't call <c>next</c> more than 16 times after <see cref="first"/>, because the array size is fixed.
 		/// </remarks>
 		/// <param name="cMark">A character to mark this time in the results string, like <c>"A=150"</c>.</param>
-		public static void next(char cMark = '\0') => s_static.Next(cMark);
+		public static void next(char cMark = default) => s_static.Next(cMark);
 		
 		/// <summary>
 		/// Calls <see cref="next"/> and <see cref="write"/>.
 		/// </summary>
 		/// <param name="cMark">A character to add to the results string like <c>"A=150"</c>.</param>
-		public static void nw(char cMark = '\0') => s_static.NW(cMark);
+		public static void nw(char cMark = default) => s_static.NW(cMark);
 		
 		/// <summary>
 		/// Formats a string from time values collected by calling <see cref="first"/> and <see cref="next"/>, and shows it in the output.
@@ -368,7 +327,7 @@ namespace Au {
 		/// </summary>
 		/// <remarks>
 		/// The variable can be used by multiple processes, for example to measure process startup time.
-		/// Note: slow first time in process, eg 3 ms. It's because need to JIT-compile functions and open shared memory.
+		/// Note: slow first time in process, eg 2 ms, because JIT-compiles code and opens shared memory.
 		/// </remarks>
 		/// <example>
 		/// <code><![CDATA[
@@ -378,6 +337,6 @@ namespace Au {
 		/// perf.shared.First();
 		/// ]]></code>
 		/// </example>
-		public static ref Instance shared => ref SharedMemory_.Ptr->perf;
+		public static unsafe ref Instance shared => ref SharedMemory_.Ptr->perf;
 	}
 }

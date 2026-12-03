@@ -314,7 +314,7 @@ static partial class App {
 	</fold>
 """;
 				print.it(s);
-				Panels.Output.Scintilla.AaTags.AddLinkTag("+restartAdmin", k => Restart(k, admin: true));
+				Panels.Output.Default.AaTags.AddLinkTag("+restartAdmin", k => Restart(k, admin: true));
 			} else if (CommandLine.Raa) { //restarted because clicked link "Restart as administrator: now and always"
 				var name = IsAtHome ? "_Au.Editor" : "Au.Editor";
 				bool ok = 0 == WinScheduler.CreateTaskWithoutTriggers("Au", name, UacIL.System, process.thisExePath, "/s $(Arg0)", AppName);

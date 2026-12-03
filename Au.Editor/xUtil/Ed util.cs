@@ -195,7 +195,7 @@ static class DotnetUtil {
 	/// </remarks>
 	/// <exception cref="OperationCanceledException">User-canceled.</exception>
 	/// <exception cref="Exception">Failed.</exception>
-	public static void DownloadNetRuntimes(string arch, string dotnetDir) {
+	public static void DownloadNetRuntimes(string arch, string dotnetDir, PrintChannel print) {
 		filesystem.delete(dotnetDir);
 		
 		string version = Environment.Version.ToString();

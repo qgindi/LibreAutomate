@@ -501,7 +501,7 @@ This tool modifies only the .git folder, not workspace files.
 				try { _Config(); }
 				finally { _dir = dir3; }
 				
-				Panels.Output.Scintilla.AaTags.AddLinkTag("+openWorkspace", s => FilesModel.LoadWorkspace(dir2));
+				Panels.Output.Default.AaTags.AddLinkTag("+openWorkspace", s => FilesModel.LoadWorkspace(dir2));
 				print.it($"<>The GitHub repository has been cloned to <link {dir2}>new workspace folder<>. Now you can <+openWorkspace {dir2}>open the new workspace<>. Also you may want to copy some files from <link {_dir}>old workspace<>.");
 			} else {
 				var file1 = _dir + "\\.gitignore";

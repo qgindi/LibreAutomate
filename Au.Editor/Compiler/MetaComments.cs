@@ -396,35 +396,39 @@ class MetaComments {
 		if (_flags.Has(MCFlags.Publish)) Optimize = true;
 		_projFolder = projFolder;
 		
-		if (_ParseFile(f, true, false)) {
-			if (_projFolder != null) {
-				foreach (var ff in _projFolder.EnumProjectClassFiles(f)) _ParseFile(ff, false, false);
+		bool stopped = false;
+		try {
+			if (_ParseFile(f, true, false)) {
+				if (_projFolder != null) {
+					foreach (var ff in _projFolder.EnumProjectClassFiles(f)) _ParseFile(ff, false, false);
+				}
+				
+				//print.it(GlobalCount, CodeFiles);
+				
+				//define d:DEBUG_ONLY, r:RELEASE_ONLY
+				for (int i = _defines.Count; --i >= 0;) {
+					var s = _defines[i]; if (s.Length < 3 || s[1] != ':') continue;
+					bool? del = s[0] switch { 'r' => !Optimize, 'd' => Optimize, _ => null };
+					if (del == true) _defines.RemoveAt(i); else if (del == false) _defines[i] = s[2..];
+				}
+				
+				if (!Optimize) {
+					if (!_defines.Contains("DEBUG")) _defines.Add("DEBUG");
+					if (!_defines.Contains("TRACE")) _defines.Add("TRACE");
+				}
+				//if(Role == MCRole.exeProgram && !_defines.Contains("EXE")) _defines.Add("EXE"); //rejected
+				Defines = [.. DefaultDefines, .. _defines];
+				
+				if (_flags.Has(MCFlags.ForFindReferences)) return true;
+				
+				_f = MainFile;
+				_metaRange = MetaRange;
+				_FinalCheckOptions();
+				
+				if (Platform == default && Role <= MCRole.editorExtension) Platform = DefaultPlatform;
 			}
-			
-			//print.it(GlobalCount, CodeFiles);
-			
-			//define d:DEBUG_ONLY, r:RELEASE_ONLY
-			for (int i = _defines.Count; --i >= 0;) {
-				var s = _defines[i]; if (s.Length < 3 || s[1] != ':') continue;
-				bool? del = s[0] switch { 'r' => !Optimize, 'd' => Optimize, _ => null };
-				if (del == true) _defines.RemoveAt(i); else if (del == false) _defines[i] = s[2..];
-			}
-			
-			if (!Optimize) {
-				if (!_defines.Contains("DEBUG")) _defines.Add("DEBUG");
-				if (!_defines.Contains("TRACE")) _defines.Add("TRACE");
-			}
-			//if(Role == MCRole.exeProgram && !_defines.Contains("EXE")) _defines.Add("EXE"); //rejected
-			Defines = [.. DefaultDefines, .. _defines];
-			
-			if (_flags.Has(MCFlags.ForFindReferences)) return true;
-			
-			_f = MainFile;
-			_metaRange = MetaRange;
-			_FinalCheckOptions();
-			
-			if (Platform == default && Role <= MCRole.editorExtension) Platform = DefaultPlatform;
 		}
+		catch (_StopException) { stopped = true; }
 		
 		if (Errors?.ErrorCount > 0) {
 			if (_flags.Has(MCFlags.PrintErrors)) Errors.PrintAll();
@@ -435,7 +439,7 @@ class MetaComments {
 			OutputPath = folders.ThisAppTemp + @"publish\pr\" + Name;
 		}
 		
-		return true;
+		return !stopped;
 	}
 	
 	/// <summary>
@@ -446,7 +450,10 @@ class MetaComments {
 		
 		string code = null;
 		if (_fileTextCache == null || !_fileTextCache.TryGetValue(f, out code)) {
-			if (f.GetCurrentText(out code, silent: true).error is string es1) { Errors?.AddError(f, es1); return false; }
+			if (f.GetCurrentText(out code, silent: true).error is string es1) {
+				Errors?.AddError(f, es1);
+				throw new _StopException();
+			}
 			_fileTextCache?.Add(f, code);
 		}
 		
@@ -870,8 +877,9 @@ class MetaComments {
 			//m = new MetaComments(_flags | MCFlags.IsPR);
 			//if (!m.Parse(f, projFolder)) return false;
 		} else if (!_flags.Has(MCFlags.ForCodeInfo)) {
-			if (!Compiler.Compile(CCReason.CompileIfNeed, out var r, f, projFolder, needMeta: true, addMetaFlags: (_flags & MCFlags.Publish) | MCFlags.IsPR))
-				return _ErrorV("failed to compile library");
+			if (!Compiler.Compile(CCReason.CompileIfNeed, out var r, f, projFolder, needMeta: true, addMetaFlags: (_flags & MCFlags.Publish) | MCFlags.IsPR)) {
+				throw new _StopException();
+			}
 			//print.it(r.role, r.file);
 			if (r.role != MCRole.classLibrary) return _ErrorV("it is not a class library (no meta role classLibrary)");
 			value = r.file;
@@ -1088,6 +1096,8 @@ class MetaComments {
 		public bool ValueIs(string s) => code.Eq(valueStart..valueEnd, s);
 		public bool IsDisabled => nameEnd == nameStart;
 	}
+	
+	class _StopException : Exception {  }
 }
 
 /// <param name="f"></param>
@@ -1167,12 +1177,12 @@ enum MCFlags {
 	Export = 0x10000000,
 	
 	/// <summary>
-	/// Export pr too. Use with <b>ForExport</b>.
+	/// Export pr too. Use with <b>Export</b>.
 	/// </summary>
 	ExportPR = 0x20000000,
 	
 	/// <summary>
-	/// Don't export global.cs. Use with <b>ForExport</b>.
+	/// Don't export global.cs. Use with <b>Export</b>.
 	/// </summary>
 	ExportNoGlobal = 0x40000000,
 }

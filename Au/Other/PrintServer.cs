@@ -1,5 +1,3 @@
-//#define NEED_CALLER //rejected. Too slow and generates much garbage.
-
 /*
 Single global server is supported in this user session.
 Single local server is supported in this process.
@@ -231,17 +229,12 @@ namespace Au.More {
 					}
 					
 					if (!_notifWnd.Is0 && !_messages.IsEmpty) {
-						
-						//print.qm2.write($"{_messages.Count}, {_ToMB(_memSize)}, {_ToMB(GC.GetTotalMemory(false))}");
-						
 						if (!_notifWnd.IsAlive) break;
 						_notifWnd.Send(_notifMsg);
 					}
 					
 					if (isTimerEvent) period = 50; //check after 50 ms, to avoid 1000 ms delay in case a client did not set timer because SM_->isTimer was still 1 although the timer was already signaled
 					else period = 1000; //check every 1000 ms, for full reliability
-					
-					//Console.WriteLine($"{period}");
 				}
 			}
 			catch (Exception ex) {
@@ -254,14 +247,25 @@ namespace Au.More {
 			using FastBuffer<byte> b = new(size + 4); //+4 for "\r\n"
 			var p = b.p;
 			bool ok = Api.ReadFile(_mailslot, p, size, out var readSize) && readSize == size;
-			if (ok && b.TryRead(out PrintServerMessageType mtype)) {
-				long time = 0; string s = null, caller = null, mark = null;
+			if (ok && b.TryRead(out byte t)) {
+				PrintChannel channel = default;
+				if (0 != (t & 128)) { //has channel
+					if (!b.TryRead(out string channelName)) return;
+					channel = new(channelName, 0 != (t & 1));
+					if (!b.TryRead(out t)) return;
+				}
+				
+				var mtype = (PrintServerMessageType)t;
+				long time = 0;
+				string text = null, text2 = null;
+				bool readText = false;
+				
 				switch (mtype) {
 				case PrintServerMessageType.Write or PrintServerMessageType.TaskEvent:
 					ok = false;
 					if (!b.TryRead(out time)) break;
 					if (!b.TryRead(out byte lenCaller)) break;
-					if (lenCaller > 0 && !b.TryRead(lenCaller, out caller)) break;
+					if (lenCaller > 0 && !b.TryRead(lenCaller, out text2)) break;
 					bool appendRN = !NoNewline && mtype == PrintServerMessageType.Write;
 					int len = (size - b.Position) / 2;
 					if (len > 0) {
@@ -270,39 +274,48 @@ namespace Au.More {
 							r[0] = '\r'; r[1] = '\n';
 							len += 2;
 						}
-						if (!b.TryRead(len, out s)) break;
+						if (!b.TryRead(len, out text)) break;
 					} else {
-						s = appendRN ? "\r\n" : "";
+						text = appendRN ? "\r\n" : "";
 					}
 					ok = true;
 					break;
-				case PrintServerMessageType.Clear or PrintServerMessageType.ScrollToTop:
+				case PrintServerMessageType.ScrollTo:
+					ok = b.TryRead(out text2);
 					break;
-				case PrintServerMessageType.ScrollTo or PrintServerMessageType.Replace:
-					ok = b.TryRead(out mark);
-					if (mtype == PrintServerMessageType.Replace) ok = ok && b.TryRead(out s);
+				case PrintServerMessageType.Replace:
+					ok = readText = b.TryRead(out text2);
+					break;
+				case PrintServerMessageType.ChannelIcon:
+					readText = true;
+					break;
+				case PrintServerMessageType.Clear or PrintServerMessageType.ScrollToTop or PrintServerMessageType.ChannelShow:
 					break;
 				default:
 					ok = false;
 					break;
 				}
 				Debug.Assert(ok);
-				if (ok) _AddMessage(new(mtype, s, time, caller, mark));
+				if (!ok) return;
+				
+				if (readText) {
+					int len2 = (size - b.Position) / 2;
+					if (len2 > 0) ok = b.TryRead(len2, out text);
+				}
+				
+				_AddMessage(new PrintServerMessage(channel, mtype, text, time, text2));
 			}
 		}
 		
-		//static string _ToMB(long n) => Math.Round(n / 1048576d, 3).ToS();
-		
 		/// <summary>
 		/// Adds <i>s</i> directly to <c>_messages</c> and sets timer.
-		/// If <i>s</i> is <c>null</c>, it is "Clear" command.
-		/// Else if <c>!NoNewline</c>, appends <c>"\r\n"</c>.
+		/// If <c>!NoNewline</c>, appends <c>"\r\n"</c>.
 		/// Used with local server; also with global server when writes the server's process.
 		/// </summary>
-		internal void LocalWrite_(string s, long time = 0, string caller = null) {
-			//Debug.Assert(!_isGlobal);
-			if (!NoNewline) s += "\r\n";
-			var m = new PrintServerMessage(PrintServerMessageType.Write, s, time, caller);
+		internal void LocalWrite_(PrintChannel channel, string text, string caller) {
+			if (!NoNewline) text += "\r\n";
+			Api.GetSystemTimeAsFileTime(out var time);
+			var m = new PrintServerMessage(channel, PrintServerMessageType.Write, text, time, caller);
 			_AddMessage(m, true);
 		}
 		
@@ -310,20 +323,15 @@ namespace Au.More {
 		/// Adds action directly to <c>_messages</c> and sets timer.
 		/// Used with local server; also with global server when writes the server's process.
 		/// </summary>
-		internal void LocalAction_(PrintServerMessageType action, string mark, string text) {
-			//Debug.Assert(!_isGlobal);
-			var m = new PrintServerMessage(action, text, mark: mark);
+		internal void LocalAction_(PrintChannel channel, PrintServerMessageType type, string text, string mark) {
+			var m = new PrintServerMessage(channel, type, text, 0, mark);
 			_AddMessage(m, true);
 		}
 		
 		void _AddMessage(PrintServerMessage m, bool setTimer = false) {
-			//_memSize += _GetMessageMemorySize(m);
 			_messages.Enqueue(m);
 			if (setTimer && !_isLocalTimer) { _timer?.Set(10); _isLocalTimer = true; }
 		}
-		
-		//static int _GetMessageMemorySize(PrintServerMessage m) => 50 + m.Text.Lenn() * 2;
-		//int _memSize;
 		
 		/// <summary>
 		/// Gets next message and removes from the queue.
@@ -334,7 +342,6 @@ namespace Au.More {
 		/// </remarks>
 		public bool GetMessage(out PrintServerMessage m) {
 			if (!_messages.TryDequeue(out m)) return false;
-			//_memSize -= _GetMessageMemorySize(m);
 			return true;
 		}
 		
@@ -350,25 +357,6 @@ namespace Au.More {
 		/// This can be used for performance, to avoid string copying when using local server. Does not affect performance of global server.
 		/// </remarks>
 		public bool NoNewline { get; set; }
-		
-#if NEED_CALLER
-		/// <summary>
-		/// Let clients provide the caller method of "print" functions.
-		/// Note: It makes these methods much slower, especially when thread stack is big. Also generates much garbage. To find caller method is used <see cref="StackTrace"/> class.
-		/// See also: <see cref="IntroduceWriterClass"/>.
-		/// </summary>
-		public bool NeedCallerMethod
-		{
-			get => _isGlobal ? (SM_->needCaller != 0) : _localNeedCaller;
-			set { if(_isGlobal) SM_->needCaller = (byte)(value ? 1 : 0); else _localNeedCaller = value; }
-		}
-		bool _localNeedCaller;
-
-		internal static bool NeedCallerMethod_
-		{
-			get { var t = s_localServer; return (t != null) ? t.NeedCallerMethod : SM_->needCaller != 0; }
-		}
-#endif
 		
 		/// <summary>
 		/// Gets mailslot name like <c>@"\\.\mailslot\Au.print\" + sessionId</c>.
@@ -394,9 +382,6 @@ namespace Au.More {
 		[StructLayout(LayoutKind.Sequential, Size = 16)] //note: this struct is in shared memory. Size must be same in all library versions.
 		internal struct SharedMemoryData_ {
 			public byte isServer, isTimer;
-#if NEED_CALLER
-				public byte needCaller;
-#endif
 		}
 		internal static SharedMemoryData_* SM_ => &SharedMemory_.Ptr->outp;
 	}
@@ -406,39 +391,23 @@ namespace Au {
 	public static partial class print {
 		
 		[MethodImpl(MethodImplOptions.NoInlining)] //for stack trace
-		static void _ServerWrite(string s) {
-			Debug.Assert(s != null);
-			
-			Api.GetSystemTimeAsFileTime(out var time);
-			
+		internal static void ServerWrite_(PrintChannel channel, string text) {
+			text ??= "";
 			string caller = script.name;
-#if NEED_CALLER
-			if(PrintServer.NeedCallerMethod_) {
-				//info: this func always called from directly, which is usually called through Writer, Write. But it is public and can be called directly.
-				var k = new StackTrace(2); //skip this func and directly()
-				lock(_writerTypes) {
-					for(int i = 0, n = k.FrameCount; i < n; i++) {
-						var m = k.GetFrame(i).GetMethod();
-						var t = m.DeclaringType;
-						if(_writerTypes.Contains(t)) continue;
-						caller = caller + ":" + t.Name + "." + m.Name;
-						break;
-					}
-				}
-				//speed: with 'new StackFrame(i)' usually slower, regardless of stack size. Faster only when 1 loop, maybe 2.
-				//info: here we don't optimize caller strings like PrintServer does, because StackTrace creates much more garbage.
-			}
-#endif
 			
-			var loc = s_localServer;
-			if (loc != null) loc.LocalWrite_(s, time, caller);
-			else s_client.WriteLine(s, PrintServerMessageType.Write, caller, time);
+			//if (channel.WriteCallback is { } c) {
+			//	text = c(text) ?? "";
+			//}
+			
+			if (s_localServer is { } loc) loc.LocalWrite_(channel, text, caller);
+			else s_client.Write(channel, text, caller, PrintServerMessageType.Write);
 		}
 		
-		static void _ServerAction(PrintServerMessageType action, string mark = null, string text = null) {
-			var loc = s_localServer;
-			if (loc == null) s_client.AddAction(action, mark, text);
-			else loc.LocalAction_(action, mark, text);
+		internal static void ServerAction_(PrintChannel channel, PrintServerMessageType type, string text = null, string mark = null) {
+			if (type is PrintServerMessageType.ScrollTo or PrintServerMessageType.Replace) ArgumentException.ThrowIfNullOrEmpty(mark);
+			
+			if (s_localServer is { } loc) loc.LocalAction_(channel, type, text, mark);
+			else s_client.AddAction(channel, type, text, mark);
 		}
 		
 		static readonly _ClientOfGlobalServer s_client = new();
@@ -446,79 +415,65 @@ namespace Au {
 		
 		/// <summary>
 		/// Logs start/end/fail events of <c>miniProgram</c> trigger actions.
-		/// Editor displays it in the <b>Recent tasks</b> window, not in the output panel.
-		/// Could also log other events. For example at first used for task start/end/fail events, but now it is implemented in editor.
+		/// Editor displays it in the <b>Recent tasks</b> window.
 		/// </summary>
 		internal static void TaskEvent_(string s, long id, string sourceFile = null, int sourceLine = 0) {
 			Debug.Assert(script.role == SRole.MiniProgram);
-			//if (s == null) s = "\0DNl08ISh30Kbt6ekJV3VvA"; //JIT //now not used
-			//else {
-			if (sourceFile == null) sourceFile = script.IdMainFile_.ToString(); //task started/ended/failed
-			else sourceFile = sourceFile + "\0" + sourceLine.ToS(); //trigger action started/ended/failed
-			sourceFile = id.ToS() + "\0" + sourceFile;
-			//}
-			s_client.WriteLine(s, PrintServerMessageType.TaskEvent, sourceFile);
+			sourceFile = id.ToS() + "\0" + sourceFile + "\0" + sourceLine.ToS(); //trigger action started/ended/failed
+			s_client.Write(default, s, sourceFile, PrintServerMessageType.TaskEvent);
 		}
 		
 		unsafe class _ClientOfGlobalServer {
-			//info: the mailslot/timer are implicitly disposed when process ends.
-			
 			Handle_ _mailslot;
 			WaitableTimer _timer;
 			long _sizeWritten;
 			
-			[SkipLocalsInit]
-			public void WriteLine(string s, PrintServerMessageType mtype, string caller = null, long time = 0) {
-				if (time == 0) Api.GetSystemTimeAsFileTime(out time);
+			public void Write(PrintChannel channel, string text, string caller, PrintServerMessageType type) {
+				_sizeWritten += _WriteMessage(channel, type, text, caller);
 				
-				lock (_lockObj1) {
-					if (!_Connect()) return;
-					
-					int lenS = s.Length, lenCaller = (caller != null) ? Math.Min(caller.Length, 255) : 0;
-					int lenAll = 1 + 8 + 1 + lenCaller * 2 + lenS * 2; //type, time, lenCaller, caller, s
-					using FastBuffer<byte> b = new(lenAll);
-					b.Write(mtype);
-					b.Write(time);
-					b.Write((byte)lenCaller);
-					if (lenCaller != 0) b.Write(caller);
-					if (lenS != 0) b.Write(s);
-					Debug_.PrintIf(b.Position != lenAll);
-					
-					g1:
-					bool ok = Api.WriteFile(_mailslot, b.p, b.Position, out _);
-					if (!ok && _ReopenMailslot()) goto g1;
-					
-					if (ok) {
-						_SetTimer();
-						
-						//prevent overflow of mailslot and _messages
-						_sizeWritten += lenAll;
-						if (_sizeWritten > 1_000_000) {
-							while (Api.GetFileSizeEx(_mailslot, out _sizeWritten) && _sizeWritten > 300_000) Thread.Sleep(15);
-							//note: these numbers are carefully adjusted for best performance etc
-						}
-					}
+				//prevent overflow of mailslot and _messages
+				if (_sizeWritten > 1_000_000) {
+					while (Api.GetFileSizeEx(_mailslot, out _sizeWritten) && _sizeWritten > 300_000) Thread.Sleep(15);
+					//note: these numbers are carefully adjusted for best performance etc
 				}
 			}
 			
+			public void AddAction(PrintChannel channel, PrintServerMessageType type, string text, string mark) {
+				_WriteMessage(channel, type, text, mark);
+			}
+			
 			[SkipLocalsInit]
-			public void AddAction(PrintServerMessageType action, string mark, string text) {
+			int _WriteMessage(PrintChannel channel, PrintServerMessageType type, string text, string callerOrMark) {
 				lock (_lockObj1) {
-					if (!_Connect()) return;
+					if (!_Connect()) return 0;
 					
 					using var b = new FastBuffer<byte>();
-					b.Write(action);
-					if (mark != null) {
-						b.Write(mark, true);
-						if (text != null) b.Write(text, true);
+					if (channel.Name != null) {
+						b.Write((byte)(128 | (channel.Quiet ? 1 : 0)));
+						b.Write(channel.Name, true);
 					}
+					b.Write(type);
+					if (type is PrintServerMessageType.Write or PrintServerMessageType.TaskEvent) {
+						Api.GetSystemTimeAsFileTime(out long time);
+						b.Write(time);
+						if (callerOrMark.NE()) b.Write((byte)0); else { int len = Math.Min(callerOrMark.Length, 255); b.Write((byte)len); b.Write(callerOrMark); }
+					} else {
+						if (callerOrMark != null) b.Write(callerOrMark, true);
+					}
+					if (!text.NE()) b.Write(text);
 					
 					g1:
 					bool ok = Api.WriteFile(_mailslot, b.p, b.Position, out _);
 					if (!ok && _ReopenMailslot()) goto g1;
 					Debug.Assert(ok);
 					
-					if (ok) _SetTimer();
+					if (!ok) return 0;
+					
+					if (PrintServer.SM_->isTimer == 0) {
+						if (_timer.Set(10)) PrintServer.SM_->isTimer = 1;
+					}
+					
+					return b.Position;
 				}
 			}
 			
@@ -531,13 +486,6 @@ namespace Au {
 					Debug.Assert(false);
 				}
 				return false;
-			}
-			
-			[MethodImpl(MethodImplOptions.AggressiveInlining)]
-			void _SetTimer() {
-				if (PrintServer.SM_->isTimer == 0) {
-					if (_timer.Set(10)) PrintServer.SM_->isTimer = 1;
-				}
 			}
 			
 			void _Close() {
@@ -567,24 +515,6 @@ namespace Au {
 				return true;
 			}
 		}
-		
-#if NEED_CALLER
-		static readonly List<Type> _writerTypes = new List<Type>() { typeof(print), typeof(_OutputWriter) };
-
-		/// <summary>
-		/// Introduces a class that contain methods designed to write to the output.
-		/// Purpose - when server's <see cref="PrintServer.NeedCallerMethod"/> is <c>true</c>, skip methods of this class when searching for the caller method in the call stack.
-		/// For example, if you created class <c>PrintColored</c> that contains methods <c>PrintRed</c>, <c>PrintGreen</c> and <c>PrintBlue</c>, you should execute this code in its static constructor: <c>print.introduceWriterClass(typeof(PrintColored));</c>.
-		/// Also use this if you redirect output using a writer class that calls directly().
-		/// Not used when writing to console or log file.
-		/// </summary>
-		public static void introduceWriterClass(Type t)
-		{
-			lock(_writerTypes) {
-				if(!_writerTypes.Contains(t)) _writerTypes.Add(t);
-			}
-		}
-#endif
 	}
 }
 
@@ -595,13 +525,11 @@ namespace Au.Types {
 	public enum PrintServerMessageType : byte {
 		/// <summary>
 		/// Add line to the output window.
-		/// All <see cref="PrintServerMessage"/> members can be used.
 		/// </summary>
 		Write,
 		
 		/// <summary>
 		/// Clear the output window.
-		/// Only <see cref="PrintServerMessage.Type"/> is used.
 		/// </summary>
 		Clear,
 		
@@ -612,7 +540,6 @@ namespace Au.Types {
 		
 		/// <summary>
 		/// Scroll the output window to the top.
-		/// Only <see cref="PrintServerMessage.Type"/> is used.
 		/// </summary>
 		ScrollToTop,
 		
@@ -625,6 +552,16 @@ namespace Au.Types {
 		/// Replace the text of the last <see cref="PrintServerMessage.Mark"/> range with <see cref="PrintServerMessage.Text"/>.
 		/// </summary>
 		Replace,
+		
+		/// <summary>
+		/// Make the channel visible.
+		/// </summary>
+		ChannelShow,
+		
+		/// <summary>
+		/// Set channel icon.
+		/// </summary>
+		ChannelIcon,
 	}
 	
 	/// <summary>
@@ -633,19 +570,26 @@ namespace Au.Types {
 	/// </summary>
 	public class PrintServerMessage {
 		/// <summary>
+		/// Channel name. If <c>null</c> or empty, will use the default channel.
+		/// </summary>
+		public string Channel { get; }
+		
+		/// <summary>
+		/// Don't make the channel visible when writing text.
+		/// </summary>
+		public bool Quiet { get; }
+		
+		/// <summary>
 		/// Message type (write, clear, etc).
 		/// </summary>
 		public PrintServerMessageType Type { get; }
 		
 		/// <summary>
-		/// Message text used with <see cref="PrintServerMessageType.Write"/>, or replacement text used with <see cref="PrintServerMessageType.Replace"/>.
+		/// Message text used with <see cref="PrintServerMessageType.Write"/>.
+		/// Replacement text used with <see cref="PrintServerMessageType.Replace"/>.
+		/// Icon name used with <see cref="PrintServerMessageType.ChannelIcon"/>.
 		/// </summary>
 		public string Text { get; set; }
-		
-		/// <summary>
-		/// Mark name used with <see cref="PrintServerMessageType.ScrollTo"/> and <see cref="PrintServerMessageType.Replace"/>.
-		/// </summary>
-		public string Mark { get; }
 		
 		/// <summary>
 		/// Message time in <ms>FILETIME</ms> format, UTC.
@@ -654,44 +598,34 @@ namespace Au.Types {
 		/// </summary>
 		public long TimeUtc { get; }
 		
-#if NEED_CALLER
 		/// <summary>
-		/// The <see cref="script.name"/> property value of the process that called <see cref="print.it"/>.
+		/// The <see cref="script.name"/> value of the process.
 		/// Used with <see cref="PrintServerMessageType.Write"/>.
-		/// If <see cref="NeedCallerMethod"/> is <c>true</c>, also includes the caller method. Format: <c>"scriptname:type.method"</c>.
 		/// </summary>
-		public string Caller { get; }
-
-		internal PrintServerMessage(PrintServerMessageType type, string text, long time, string caller)
-		{
+		public string Caller => _text2;
+		
+		/// <summary>
+		/// Mark name used with <see cref="PrintServerMessageType.ScrollTo"/> and <see cref="PrintServerMessageType.Replace"/>.
+		/// </summary>
+		public string Mark => _text2;
+		
+		string _text2;
+		
+		internal PrintServerMessage(PrintChannel channel, PrintServerMessageType type, string text = null, long time = 0, string text2 = null) {
+			Channel = channel.Name;
+			Quiet = channel.Quiet;
 			Type = type;
 			Text = text;
 			TimeUtc = time;
-			Caller = caller;
+			_text2 = text2;
 		}
-#else
+		
 		/// <summary>
-		/// The <see cref="script.name"/> property value of the process that called <see cref="print.it"/>.
-		/// Used with <see cref="PrintServerMessageType.Write"/>.
+		/// In editor used for the output history.
 		/// </summary>
-		public string Caller { get; }
-		
-		internal PrintServerMessage(PrintServerMessageType type, string text = null, long time = 0, string caller = null, string mark = null) {
-			Type = type;
-			Text = text;
-			TimeUtc = time;
-			Caller = caller;
-			Mark = mark;
-		}
-#endif
-		
-		///
-		public override string ToString() {
-			//in editor used for output history
-			
-			if (Type != PrintServerMessageType.Write) return "";
-			var k = DateTime.FromFileTimeUtc(TimeUtc).ToLocalTime();
-			return $"{k.ToString()}  |  {Caller}\r\n{Text}";
-		}
+		[EditorBrowsable(EditorBrowsableState.Never)]
+		public string TimeAndCallerString => Channel.NE()
+			? $"{DateTime.FromFileTimeUtc(TimeUtc).ToLocalTime()}  |  {Caller}"
+			: $"{DateTime.FromFileTimeUtc(TimeUtc).ToLocalTime()}  |  {Caller}  |  {Channel}";
 	}
 }

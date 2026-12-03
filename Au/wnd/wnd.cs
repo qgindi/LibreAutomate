@@ -32,7 +32,7 @@ namespace Au;
 /// print.it(c.Name);
 /// ]]></code>
 /// </example>
-public unsafe partial struct wnd : IEquatable<wnd>, IComparable<wnd> {
+public unsafe readonly partial struct wnd : IEquatable<wnd>, IComparable<wnd> {
 #if false
 	/// <remarks>
 	/// Why <c>wnd</c> is struct, not class:
@@ -47,7 +47,6 @@ public unsafe partial struct wnd : IEquatable<wnd>, IComparable<wnd> {
 	/// 	
 	/// 	Disadvantages:
 	/// 	- Cannot be a base class of other classes. Workaround: Use it as a public field or property of the other class (or struct); in some cases it can be even better, because <c>wnd</c> has very many methods, and the non-inherited methods of that class would be difficult to find; now they are separated, and can be used like <c>x.NewClassMethod()</c> and <c>x.w.WndMethod()</c>; anyway, in most cases we'll need the new window classes only for the functions that they add, not for <c>wnd</c> functions, eg we would use a class <c>ButtonWnd</c> mostly only for button functions, not for general window functions.
-	/// 	- In some cases C# does not allow to call a property-set function. <c>wnd</c> has few such functions, maybe none.
 	/// 	
 	/// </remarks>
 	//note: don't use :IWin32Window, because it loads System.Windows.Forms.dll always when wnd used.

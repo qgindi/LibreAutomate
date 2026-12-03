@@ -297,6 +297,15 @@ partial class FileNode : TreeBase<FileNode>, ITreeViewItem {
 	}
 	
 	/// <summary>
+	/// Formats SciTags &lt;open&gt; link tag to open this file and go to a position in a line.
+	/// </summary>
+	/// <param name="path">In link name use <see cref="ItemPath"/> instead of name.</param>
+	public string SciLink(int line, int posInLine, bool path = false) {
+		string text = path ? ItemPath : _name;
+		return $"<open {IdStringWithWorkspace}|{line}|{posInLine}>{text}<>";
+	}
+	
+	/// <summary>
 	/// If <see cref="IsLink"/>, returns target path, else null.
 	/// The target may be an external file or folder, or a file (not folder) in the workspace folder.
 	/// </summary>

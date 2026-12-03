@@ -193,18 +193,16 @@ public partial class KScintilla {
 	#region margins
 	
 	/// <summary>
-	/// SCI_SETMARGINTYPEN. Optionally SCI_SETMARGINSENSITIVEN, SCI_SETMARGINCURSORN, SCI_SETMARGINMASKN.
+	/// SCI_SETMARGINTYPEN. Optionally SCI_SETMARGINMASKN, SCI_SETMARGINSENSITIVEN.
 	/// </summary>
 	/// <param name="margin"></param>
 	/// <param name="type">SC_MARGIN_.</param>
 	/// <param name="markersMask">SCI_SETMARGINMASKN.</param>
 	/// <param name="sensitive">SCI_SETMARGINSENSITIVEN.</param>
-	/// <param name="cursorArrow">SCI_SETMARGINCURSORN. True SC_CURSORARROW, false SC_CURSORREVERSEARROW.</param>
-	public void aaaMarginSetType(int margin, int type, int? markersMask = null, bool? sensitive = null, bool? cursorArrow = null) {
+	public void aaaMarginSetType(int margin, int type, int? markersMask = null, bool? sensitive = null) {
 		Call(SCI_SETMARGINTYPEN, margin, type);
 		if (markersMask.HasValue) Call(SCI_SETMARGINMASKN, margin, markersMask.Value);
 		if (sensitive.HasValue) Call(SCI_SETMARGINSENSITIVEN, margin, sensitive.Value);
-		if (cursorArrow.HasValue) Call(SCI_SETMARGINCURSORN, margin, cursorArrow == true ? SC_CURSORARROW : SC_CURSORREVERSEARROW);
 	}
 	
 	/// <summary>
@@ -287,8 +285,6 @@ public partial class KScintilla {
 		Call(SCI_SETFOLDFLAGS, SC_FOLDFLAG_LINEAFTER_CONTRACTED);
 		Call(SCI_FOLDDISPLAYTEXTSETSTYLE, SC_FOLDDISPLAYTEXT_STANDARD);
 		aaaStyleForeColor(STYLE_FOLDDISPLAYTEXT, 0x808080);
-		
-		Call(SCI_SETMARGINCURSORN, foldMargin, SC_CURSORARROW);
 		
 		aaaMarginSetWidth(foldMargin, 12);
 		
