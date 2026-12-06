@@ -19,7 +19,7 @@ partial class Compiler {
 	/// <summary>
 	/// The output channel used by this class (and classes it uses) and <see cref="XPublish"/>.
 	/// </summary>
-	public static readonly PrintChannel print = new("Compiler", false, "*VaadinIcons.Compile" + EdIcons.black);
+	public static readonly PrintChannel print = new("Compiler", false, "*VaadinIcons.Compile @12" + EdIcons.black);
 	
 	/// <summary>
 	/// The ctor clears the compiler's output channel, unless used recursively.

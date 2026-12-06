@@ -19,6 +19,8 @@ partial class PanelDebug {
 	_Session _s;
 	static IntPtr s_event;
 	
+	public static readonly PrintChannel print = new("Debugger", false, "*Material.Bug @14" + EdIcons.black);
+	
 	record class _Session(int processId, bool attachMode) {
 		public FileNode file;
 		public int threadId;
@@ -120,6 +122,8 @@ partial class PanelDebug {
 	
 	public bool IsStopped { get; private set; }
 	
+	public FileNode DebuggingFile => _s?.file;
+	
 	void _Start(FileNode restart = null, _RthData runToHere = null) {
 		FileNode f;
 		if (restart == null) {
@@ -153,8 +157,9 @@ partial class PanelDebug {
 	}
 	
 	bool _Attach(int processId, bool attachMode, FileNode file, _RthData runToHere = null) {
+		print.clear();
 		//#if DEBUG
-		//		print.clear(); print.qm2.clear();
+		//print.qm2.clear();
 		//#endif
 		
 		int arch = Cpp.Cpp_GetProcessArchitecture(processId);

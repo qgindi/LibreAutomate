@@ -4,6 +4,8 @@ using System.Security.Authentication;
 namespace LA;
 
 class McpTools {
+	static readonly PrintChannel print = new("MCP", true);
+	
 	readonly string _appDir = LA.folders2.La;
 	
 	public McpTools() {

@@ -3,7 +3,7 @@ namespace Au.Controls;
 using static Sci;
 
 public unsafe partial class KScintilla {
-	public class aaaFileLoaderSaver {
+	public class FileLoaderSaver {
 		_Encoding _enc;
 		byte[] _text;
 

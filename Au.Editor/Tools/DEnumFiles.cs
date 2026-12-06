@@ -140,7 +140,7 @@ class DEnumFiles : KDialogWindow {
 		bool hasFilter = filter != null;
 		
 		var b = new StringBuilder();
-		if (forTest) b.Append("PrintChannel print = new(\"Test results\"); print.clear();");
+		if (forTest) b.Append("PrintChannel print = new(\"Test\"); print.clear();");
 		b.AppendLine($"string dir = {_tFolder.GetCode()};");
 		if (hasFilter && (filter.Length > 50 || filter.Contains("Filter = e => true"))) {
 			b.AppendLine($"PathFilter filter = {filter};");

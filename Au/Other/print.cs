@@ -44,9 +44,20 @@ public static partial class print {
 	public static bool ignoreConsole { get; set; }
 	
 	/// <summary>
-	/// Gets or sets the default channel that is used when this process calls <c>print.it</c> etc and the text goes to the <b>Output</b> panel (not console etc).
+	/// Gets or sets the default channel that is used when this process calls <c>print.it</c> etc and the text goes to the <b>Output</b> panel.
 	/// </summary>
+	/// <remarks>
+	/// If redirected (see <see cref="writer"/>), the channel is used only if the class calls <see cref="directly"/>.
+	/// </remarks>
 	public static PrintChannel defaultChannel { get; set; }
+	
+	/// <summary>
+	/// Returns <c>true</c>, if is writing to the <c>Output</c> panel.
+	/// </summary>
+	/// <remarks>
+	/// If redirected (see <see cref="writer"/>), the text goes to the <c>Output</c> panel only if the class calls <see cref="directly"/> or uses a <see cref="PrintChannel"/>.
+	/// </remarks>
+	public static bool isWritingToOutput => logFile == null && !isWritingToConsole && !qm2.use;
 	
 	/// <summary>
 	/// Clears text in the output panel or console (if <see cref="isWritingToConsole"/>) or log file (if <see cref="logFile"/> not <c>null</c>).
@@ -89,12 +100,7 @@ public static partial class print {
 	/// ]]></code>
 	/// </example>
 	public static void scrollTo(string mark) {
-		if (logFile != null) {
-		} else if (isWritingToConsole) {
-		} else if (qm2.use) {
-		} else {
-			ServerAction_(defaultChannel, PrintServerMessageType.ScrollTo, mark: mark);
-		}
+		if (isWritingToOutput) ServerAction_(defaultChannel, PrintServerMessageType.ScrollTo, mark: mark);
 	}
 	
 	/// <summary>
@@ -109,12 +115,7 @@ public static partial class print {
 	/// ]]></code>
 	/// </example>
 	public static void replace(string mark, string newText) {
-		if (logFile != null) {
-		} else if (isWritingToConsole) {
-		} else if (qm2.use) {
-		} else {
-			ServerAction_(defaultChannel, PrintServerMessageType.Replace, newText ?? "", mark: mark);
-		}
+		if (isWritingToOutput) ServerAction_(defaultChannel, PrintServerMessageType.Replace, newText ?? "", mark: mark);
 	}
 	
 	/// <summary>
@@ -145,7 +146,6 @@ public static partial class print {
 	/// If the type is unsigned integer (<c>uint</c>, <c>ulong</c>, <c>ushort</c>, <c>byte</c>, <c>nuint</c>), writes in hexadecimal format with prefix <c>"0x"</c>, unless <see cref="noHex"/> <c>true</c>.
 	/// 
 	/// This overload is used for all types except: strings, arrays, generic collections. They have own overloads; to use this function need to cast to object.
-	/// To write a <see cref="Span{T}"/> or other ref struct value use <c>value.ToString();</c>.
 	/// </remarks>
 	public static void it(object value) {
 		it(util.toString(value));
@@ -215,6 +215,13 @@ public static partial class print {
 	/// <param name="columns">The number of bytes in a row.</param>
 	public static void it(RByte value, int columns) {
 		it(util.toString(value, columns));
+	}
+	
+	/// <summary>
+	/// Writes a <c>char</c> span.
+	/// </summary>
+	public static void it(RStr value) {
+		it(value.ToString());
 	}
 	
 	/// <summary>
@@ -446,34 +453,23 @@ public static partial class print {
 		/// </remarks>
 		[SkipLocalsInit]
 		public bool WriteLine(string s) {
-			bool ok;
-			int n = Encoding.UTF8.GetByteCount(s ??= "") + 1;
+			int n = Encoding.UTF8.GetByteCount(s ??= "");
 			using FastBuffer<byte> b = new(n + 35);
-			byte* p = b.p;
+			Span<byte> span = new(b.p, b.n);
 			if (logFileTimestamp) {
-				Api.GetLocalTime(out var t);
-				Api.wsprintfA(p, "%i-%02i-%02i %02i:%02i:%02i.%03i   ", __arglist(t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, t.wMilliseconds));
-				int nn = Ptr_.Length(p);
-				Encoding.UTF8.GetBytes(s, new Span<byte>(p + nn, n));
-				n += nn;
-				if (s.Starts("<>")) {
-					Api.memmove(p + 2, p, nn);
-					p[0] = (byte)'<'; p[1] = (byte)'>';
-				}
+				DateTime.Now.TryFormat(span, out n, "yyyy-MM-dd HH:mm:ss.fff   ", CultureInfo.InvariantCulture);
+				n += Encoding.UTF8.GetBytes(s, span[n..]);
 			} else {
-				Encoding.UTF8.GetBytes(s, new Span<byte>(p, n));
+				n = Encoding.UTF8.GetBytes(s, span);
 			}
-			p[n - 1] = 13; p[n++] = 10;
+			span[n++] = 13; span[n++] = 10;
 			
-			ok = Api.WriteFile(_h, p, n, out _);
-			if (!ok) {
-				string emsg = lastError.message;
-				logFile = null;
-				warning($"Failed to write to log file '{_name}'. {emsg}");
-				directly(s);
-				//Debug.Assert(false);
-			}
-			return ok;
+			if (Api.WriteFile(_h, b.p, n, out _)) return true;
+			string emsg = lastError.message;
+			logFile = null;
+			warning($"Failed to write to log file '{_name}'. {emsg}");
+			directly(s);
+			return false;
 		}
 		
 		/// <summary>

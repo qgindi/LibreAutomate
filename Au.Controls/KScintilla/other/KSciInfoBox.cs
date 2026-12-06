@@ -10,7 +10,7 @@ namespace Au.Controls;
 public class KSciInfoBox : KScintilla {
 	public KSciInfoBox() {
 		AaInitReadOnlyAlways = true;
-		AaInitTagsStyle = AaTagsStyle.AutoAlways;
+		AaInitTagsStyle = TagsStyle.AutoAlways;
 		AaInitImages = true;
 		AaInitUseDefaultContextMenu = true;
 		AaInitWrapVisuals = false;

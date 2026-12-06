@@ -221,7 +221,7 @@ class PanelFound {
 			Name = "Found_" + kind;
 			AaInitReadOnlyAlways = true;
 			AaNoMouseSetFocus = MButtons.Right | MButtons.Middle;
-			AaInitTagsStyle = AaTagsStyle.AutoAlways;
+			AaInitTagsStyle = TagsStyle.AutoAlways;
 		}
 		
 		protected override void AaOnHandleCreated() {

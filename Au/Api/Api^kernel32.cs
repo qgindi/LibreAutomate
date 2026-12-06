@@ -26,20 +26,6 @@ static unsafe partial class Api {
 	[DllImport("kernel32.dll")]
 	internal static extern bool QueryUnbiasedInterruptTime(out long UnbiasedTime);
 	
-	internal struct SYSTEMTIME {
-		public ushort wYear;
-		public ushort wMonth;
-		public ushort wDayOfWeek;
-		public ushort wDay;
-		public ushort wHour;
-		public ushort wMinute;
-		public ushort wSecond;
-		public ushort wMilliseconds;
-	}
-	
-	[DllImport("kernel32.dll")]
-	internal static extern void GetLocalTime(out SYSTEMTIME lpSystemTime);
-	
 	[SuppressGCTransition]
 	[DllImport("kernel32.dll")]
 	internal static extern void GetSystemTimeAsFileTime(out long lpSystemTimeAsFileTime);

@@ -286,6 +286,14 @@ namespace Au {
 		/// string v = "example";
 		/// run.console(@"C:\Test\console.exe", $@"/an ""{v}"" /etc");
 		/// ]]></code>
+		/// Using a print channel.
+		/// <code><![CDATA[
+		/// var k = new PrintChannel("Console", false, "*Material.Console #505050|#E0E000");
+		/// run.console(k.it, "dotnet.exe");
+		/// //or
+		/// print.defaultChannel = k;
+		/// run.console("dotnet.exe");
+		/// ]]></code>
 		/// </example>
 		public static int console(string exe, string args = null, string curDir = null, Encoding encoding = null) {
 			return _RunConsole(print.it, out _, exe, args, curDir, encoding, true);

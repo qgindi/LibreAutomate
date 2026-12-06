@@ -823,7 +823,7 @@ public class WindowTriggers : ITriggers, IEnumerable<WindowTrigger> {
 	Func<wnd, bool> _logSkip;
 	
 	/// <summary>
-	/// Starts or stops to log (write in output) window events that can help to create or debug window triggers.
+	/// Starts or stops to print window events that can help to create or debug window triggers.
 	/// </summary>
 	/// <param name="on">Start (<c>true</c>) or stop.</param>
 	/// <param name="skip">An optional callback function that can be used to reduce noise, eg skip tooltip windows. Return <c>true</c> to skip that window.</param>

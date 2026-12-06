@@ -132,7 +132,7 @@ class KeysWindow : InfoWindow { //KPopup
 	}
 	PSFormat _format;
 	
-	void _c_AaNotify(KScintilla.AaEventHandlerArgs e) {
+	void _c_AaNotify(KScintilla.NotificationArgs e) {
 		//show tooltips for some links
 		var c = e.c;
 		if (e.n.code == Sci.NOTIF.SCN_DWELLSTART) {

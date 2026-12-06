@@ -10,21 +10,21 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace LA;
 
 partial class SciCode : KScintilla {
-	readonly aaaFileLoaderSaver _fls;
+	readonly FileLoaderSaver _fls;
 	readonly FileNode _fn;
 	
 	public FileNode EFile => _fn;
 	
 	public override string ToString() => _fn.ToString();
 	
-	internal SciCode(FileNode file, aaaFileLoaderSaver fls) {
+	internal SciCode(FileNode file, FileLoaderSaver fls) {
 		_fn = file;
 		_fls = fls;
 		
 		if (fls.IsBinary) AaInitReadOnlyAlways = true;
 		if (fls.IsImage) {
 			AaInitImages = true;
-			AaInitTagsStyle = AaTagsStyle.User;
+			AaInitTagsStyle = TagsStyle.User;
 		}
 		
 		Name = "document";

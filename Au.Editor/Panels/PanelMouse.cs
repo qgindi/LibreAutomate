@@ -87,7 +87,7 @@ class PanelMouse {
 			_p = panel;
 			
 			AaInitReadOnlyAlways = true;
-			AaInitTagsStyle = KScintilla.AaTagsStyle.AutoAlways;
+			AaInitTagsStyle = KScintilla.TagsStyle.AutoAlways;
 		}
 		
 		protected override void AaOnHandleCreated() {

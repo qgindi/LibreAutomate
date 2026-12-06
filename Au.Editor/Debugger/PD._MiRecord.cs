@@ -92,10 +92,6 @@ partial class PanelDebug {
 			}
 		}
 		
-#if DEBUG
-		static void prt(RStr s) { print.it(s.ToString()); }
-#endif
-		
 		public T Data<T>() {
 			return data.Deserialize<T>(s_jso);
 		}

@@ -1080,12 +1080,6 @@ static unsafe partial class Api {
 	//	wsprintfW (user32.dll): 150%
 	//	_snwprintf (msvcrt.dll): 500% - SLOWEST
 	
-	[DllImport("user32.dll", CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
-	internal static extern int wsprintfA(byte* lpOut1024, string lpFmt, __arglist);
-	
-	[DllImport("user32.dll", CallingConvention = CallingConvention.Cdecl)]
-	internal static extern int wsprintfW(char* lpOut1024, string lpFmt, __arglist);
-	
 	internal struct PAINTSTRUCT {
 		public IntPtr hdc;
 		public bool fErase;

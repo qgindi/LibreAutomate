@@ -47,7 +47,7 @@ public unsafe partial class KScintilla : HwndHost {
 	
 	public SciImages AaImages { get; private set; }
 
-	public SciTags AaTags => field ??= (AaInitTagsStyle == AaTagsStyle.NoTags ? null : new(this));
+	public SciTags AaTags => field ??= (AaInitTagsStyle == TagsStyle.NoTags ? null : new(this));
 	//can be used to add user-defined tags before creating window handle
 	
 	#region HwndHost
@@ -77,7 +77,7 @@ public unsafe partial class KScintilla : HwndHost {
 		_managedThreadId = Environment.CurrentManagedThreadId;
 		Call(SCI_SETNOTIFYCALLBACK, 0, Marshal.GetFunctionPointerForDelegate(_notifyCallback = _NotifyCallback));
 		
-		bool hasTags = AaInitTagsStyle != AaTagsStyle.NoTags;
+		bool hasTags = AaInitTagsStyle != TagsStyle.NoTags;
 		if (AaInitReadOnlyAlways) {
 			MOD mask = 0;
 			if (AaInitImages || hasTags) mask |= MOD.SC_MOD_INSERTTEXT | MOD.SC_MOD_DELETETEXT;
@@ -360,23 +360,21 @@ public unsafe partial class KScintilla : HwndHost {
 		}
 	}
 	
-	public ref struct AaEventHandlerArgs {
+	public ref struct NotificationArgs {
 		public readonly KScintilla c;
 		public readonly ref SCNotification n;
-		public AaEventHandlerArgs(KScintilla sci, ref SCNotification notif) { c = sci; n = ref notif; }
+		public NotificationArgs(KScintilla sci, ref SCNotification notif) { c = sci; n = ref notif; }
 	}
-	
-	public delegate void AaEventHandler(AaEventHandlerArgs e);
 	
 	/// <summary>
 	/// Occurs when any Scintilla notification is received.
 	/// </summary>
-	public event AaEventHandler AaNotify;
+	public event Action<NotificationArgs> AaNotify;
 	
 	/// <summary>
 	/// Occurs when text changed (<b>SCN_MODIFIED</b> notification with <b>SC_MOD_INSERTTEXT</b> or <b>SC_MOD_DELETETEXT</b>).
 	/// </summary>
-	public event AaEventHandler AaTextChanged;
+	public event Action<NotificationArgs> AaTextChanged;
 	
 	//workaround for: Scintilla does not delete markers of deleted lines. Instead moves to the next or previous line.
 	void _DeleteMarkers(ref SCNotification n) {
@@ -517,7 +515,7 @@ public unsafe partial class KScintilla : HwndHost {
 	/// <summary>
 	/// See <see cref="AaInitTagsStyle"/>.
 	/// </summary>
-	public enum AaTagsStyle {
+	public enum TagsStyle {
 		/// <summary>Don't support tags. The <see cref="AaTags"/> property is null.</summary>
 		NoTags,
 		
@@ -535,7 +533,7 @@ public unsafe partial class KScintilla : HwndHost {
 	/// Whether and when supports tags.
 	/// Must be set before creating control handle.
 	/// </summary>
-	public AaTagsStyle AaInitTagsStyle { get; set; }
+	public TagsStyle AaInitTagsStyle { get; set; }
 	
 	/// <summary>
 	/// Whether to show arrows etc to make wrapped lines more visible.

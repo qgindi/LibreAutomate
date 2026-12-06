@@ -290,20 +290,22 @@ static partial class App {
 			}
 		}
 	}
+	
+	static PrintChannel _printInfo => field.Name != null ? field : field = new PrintChannel("Info", true);
 
 #if DEBUG
 	static void _RemindToBuildAllPlatforms() {
 		if (IsAtHome)
 			if (filesystem.GetTime_(folders.ThisAppBS + @"..\Cpp", out var t64)) {
-				if (!filesystem.GetTime_(folders.ThisAppBS + @"32\AuCpp.dll", out var t32) || t64 > t32) print.it("Note: may need to build Cpp project x86.");
-				if (!filesystem.GetTime_(folders.ThisAppBS + @"64\ARM\AuCpp.dll", out var tARM) || t64 > tARM) print.it("Note: may need to build Cpp project ARM64.");
+				if (!filesystem.GetTime_(folders.ThisAppBS + @"32\AuCpp.dll", out var t32) || t64 > t32) _printInfo.it("Note: may need to build Cpp project x86.");
+				if (!filesystem.GetTime_(folders.ThisAppBS + @"64\ARM\AuCpp.dll", out var tARM) || t64 > tARM) _printInfo.it("Note: may need to build Cpp project ARM64.");
 			}
 	}
 #endif
 	
 	internal static void OnMainWindowLoaded_() {
 		if (IsPortable) {
-			print.it($"<>Info: <help editor/Portable app>portable mode<>. Using <link {folders.PortableData_}>data<> folder.");
+			_printInfo.it($"<>Info: <help editor/Portable app>portable mode<>. Using <link {folders.PortableData_}>data<> folder.");
 		} else {
 			if (_raaResult is not (WinScheduler.RResult.None or WinScheduler.RResult.ArgN)) {
 				var s1 = _raaResult == WinScheduler.RResult.TaskNotFound ? null : $"\r\n\tFailed to run as administrator. Error: {_raaResult}.";
@@ -313,12 +315,12 @@ static partial class App {
 	Restart as administrator: <+restartAdmin >now<>, <+restartAdmin /raa>now and always<> (later without UAC consent).
 	</fold>
 """;
-				print.it(s);
+				_printInfo.it(s);
 				Panels.Output.Default.AaTags.AddLinkTag("+restartAdmin", k => Restart(k, admin: true));
 			} else if (CommandLine.Raa) { //restarted because clicked link "Restart as administrator: now and always"
 				var name = IsAtHome ? "_Au.Editor" : "Au.Editor";
 				bool ok = 0 == WinScheduler.CreateTaskWithoutTriggers("Au", name, UacIL.System, process.thisExePath, "/s $(Arg0)", AppName);
-				if (!ok) print.warning(@"Failed to create Windows Task Scheduler task \Au\Au.Editor.", -1);
+				if (!ok) _printInfo.warning(@"Failed to create Windows Task Scheduler task \Au\Au.Editor.", -1);
 
 				//note: don't create the task in the setup program. It requires a C++ dll, and it triggers AV false positives.
 			}
@@ -439,7 +441,7 @@ static partial class App {
 		if (!forceNow && day == App.Settings.checkForUpdatesDay) return;
 		App.Settings.checkForUpdatesDay = day;
 
-		if (forceNow) b.IsEnabled = false;
+		b?.IsEnabled = false;
 		try {
 #if true
 			var r = await internet.http.SendAsync(new(System.Net.Http.HttpMethod.Head, "https://github.com/qgindi/LibreAutomate/releases/latest"));
@@ -450,14 +452,15 @@ static partial class App {
 			var s = await r.Content.ReadAsStringAsync();
 			s = s.Lines()[0];
 #endif
-			if (s != Au_.Version && System.Version.TryParse(Au_.Version, out var v1) && System.Version.TryParse(s, out var v2) && v2 > v1) {
-				print.it($"<>{AppName} {s} is available. The installed version is {Au_.Version}.  [<link https://github.com/qgindi/LibreAutomate/tree/master/Other/DocFX/_doc/changes/v{v2.ToString(2)}.md>changes<>]  [<link https://github.com/qgindi/LibreAutomate/releases>download<>]");
+			if (s != Au_.Version && Version.TryParse(Au_.Version, out var v1) && Version.TryParse(s, out var v2) && v2 > v1) {
+				_printInfo.it($"<>{AppName} {s} is available. The installed version is {Au_.Version}.  [<link https://github.com/qgindi/LibreAutomate/tree/master/Other/DocFX/_doc/changes/v{v2.ToString(2)}.md>changes<>]  [<link https://github.com/qgindi/LibreAutomate/releases>download<>]");
+				if (forceNow) _printInfo.ShowChannel();
 			} else if (forceNow) {
 				dialog.showInfo(null, $"{AppName} is up to date. Version {Au_.Version}.", owner: Hmain);
 			}
 		}
 		catch (Exception e1) { if (forceNow) print.warning(e1); }
-		finally { if (forceNow) b.IsEnabled = true; }
+		finally { b?.IsEnabled = true; }
 	}
 }
 

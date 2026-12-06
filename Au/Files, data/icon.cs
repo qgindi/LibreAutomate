@@ -708,7 +708,9 @@ namespace Au {
 					long t = perf.ms - _time;
 					if (t >= debugSpeed) {
 						//if (_file is Pidl p) _file = p.ToShellString(SIGDN.NORMALDISPLAY);
-						new PrintChannel("icon.debugSpeed", true).it($"{t} ms, {_file}");
+						var s = $"icon.debugSpeed: {t} ms, {_file}";
+						if (print.isWritingToOutput) new PrintChannel("icon", true).it(s); 
+						else print.it(s);
 					}
 				}
 			}

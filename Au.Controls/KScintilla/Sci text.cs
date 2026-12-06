@@ -295,7 +295,7 @@ public unsafe partial class KScintilla {
 		using (new _NoUndoNotif(this, flags)) {
 			if (!ignoreTags && _CanParseTags(s)) {
 				aaaClearText();
-				AaTags.AddText(s, false, AaInitTagsStyle == AaTagsStyle.AutoWithPrefix);
+				AaTags.AddText(s, false, AaInitTagsStyle == TagsStyle.AutoWithPrefix);
 			} else {
 				using (new _NoReadonly(this))
 					aaaSetString(SCI_SETTEXT, 0, s ?? "");
@@ -306,8 +306,8 @@ public unsafe partial class KScintilla {
 	bool _CanParseTags(string s) {
 		if (s.NE()) return false;
 		return AaInitTagsStyle switch {
-			AaTagsStyle.AutoAlways => s.Contains('<'),
-			AaTagsStyle.AutoWithPrefix => s.Starts("<>"),
+			TagsStyle.AutoAlways => s.Contains('<'),
+			TagsStyle.AutoWithPrefix => s.Starts("<>"),
 			_ => false,
 		};
 	}
@@ -323,7 +323,7 @@ public unsafe partial class KScintilla {
 	public void aaaAppendText(string s, bool andRN, bool scroll, bool ignoreTags = false) {
 		s ??= "";
 		if (!ignoreTags && _CanParseTags(s)) {
-			AaTags.AddText(s, true, AaInitTagsStyle == AaTagsStyle.AutoWithPrefix, scroll);
+			AaTags.AddText(s, true, AaInitTagsStyle == TagsStyle.AutoWithPrefix, scroll);
 		} else {
 			var a = Convert2.Utf8Encode(s, andRN ? "\r\n" : "");
 			using (new _NoReadonly(this))
@@ -614,7 +614,7 @@ public unsafe partial class KScintilla {
 	/// <param name="s">Text to insert. Can be null.</param>
 	/// <param name="addUndoPointBefore">Call <see cref="aaaAddUndoPoint"/> before.</param>
 	/// <param name="addUndoPointAfter">Call <see cref="aaaAddUndoPoint"/> after.</param>
-	/// <param name="restoreFolding">If <i>pos</i> is hidden because of folding, finally collapse its folding again. See <see cref="aaaFoldingRestorer"/>.</param>
+	/// <param name="restoreFolding">If <i>pos</i> is hidden because of folding, finally collapse its folding again. See <see cref="FoldingRestorer"/>.</param>
 	/// <remarks>
 	/// Does not parse tags.
 	/// Does not change current selection, unless <i>pos</i> is in it; for it use <see cref="aaaReplaceSel"/> or <see cref="aaaReplaceRange"/>.
@@ -622,7 +622,7 @@ public unsafe partial class KScintilla {
 	public void aaaInsertText(bool utf16, int pos, string s, bool addUndoPointBefore = false, bool addUndoPointAfter = false, bool restoreFolding = false) {
 		if (addUndoPointBefore) aaaAddUndoPoint();
 		using (new _NoReadonly(this))
-		using (new aaaFoldingRestorer(restoreFolding ? this : null, pos, utf16))
+		using (new FoldingRestorer(restoreFolding ? this : null, pos, utf16))
 			aaaSetString(SCI_INSERTTEXT, _ParamPos(utf16, pos), s ?? "");
 		if (addUndoPointAfter) aaaAddUndoPoint();
 	}
@@ -631,13 +631,13 @@ public unsafe partial class KScintilla {
 	/// If ctor detects that the line from <i>pos</i> is hidden because of folding, <b>Dispose</b> collapses its folding again.
 	/// Use when modifying text to prevent unfolding.
 	/// </summary>
-	public struct aaaFoldingRestorer : IDisposable {
+	public struct FoldingRestorer : IDisposable {
 		KScintilla _sci;
 		int _foldLine;
 		//tested: temp setting SCI_SETAUTOMATICFOLD does not work. If restoring async, does not expand, but draws incorrectly.
 		
 		/// <param name="sci">Can be null, then does nothing.</param>
-		public aaaFoldingRestorer(KScintilla sci, int pos, bool utf16) {
+		public FoldingRestorer(KScintilla sci, int pos, bool utf16) {
 			_sci = sci;
 			_foldLine = -1;
 			if (sci != null) {

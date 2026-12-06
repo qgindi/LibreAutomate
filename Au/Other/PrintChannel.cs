@@ -111,6 +111,13 @@ public readonly struct PrintChannel {
 	}
 	
 	/// <summary>
+	/// Writes a <c>char</c> span.
+	/// </summary>
+	public void it(RStr value) {
+		it(value.ToString());
+	}
+	
+	/// <summary>
 	/// Writes a warning text.
 	/// By default appends the stack trace.
 	/// </summary>

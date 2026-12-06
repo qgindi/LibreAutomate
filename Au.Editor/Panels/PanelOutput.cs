@@ -10,9 +10,10 @@ namespace LA;
 class PanelOutput {
 	readonly KPanels.ILeaf _leaf;
 	Grid _grid;
-	readonly ListBox _lb;
+	readonly KWrapListBox _lb;
 	readonly List<Channel> _channels = [];
-	readonly Queue<PrintServerMessage> _history = [];
+	readonly _History _history = new();
+	readonly Dictionary<string, string> _icons = [];
 	
 	public PanelOutput() {
 		P.UiaSetName("Output panel");
@@ -25,13 +26,11 @@ class PanelOutput {
 		_grid.AddRows(-1);
 		P.Content = _grid;
 		
-		var wrapPanel = new FrameworkElementFactory(typeof(WrapPanel));
-		wrapPanel.SetValue(WrapPanel.OrientationProperty, Orientation.Vertical);
-		_lb = new ListBox {
-			ItemsPanel = new ItemsPanelTemplate(wrapPanel),
+		_lb = new() {
+			Background = SystemColors.ControlBrush,
+			SelectedItemBackground = SystemColors.WindowBrush,
 			BorderThickness = new(0, 0, 1, 0)
 		};
-		ScrollViewer.SetVerticalScrollBarVisibility(_lb, ScrollBarVisibility.Disabled);
 		_lb.UiaSetName("Output_channels");
 		_lb.SelectionChanged += _lb_SelectionChanged;
 		_grid.AddChild(_lb, 0, 0);
@@ -50,14 +49,13 @@ class PanelOutput {
 		int i = _lb.SelectedIndex;
 		Current?.Visibility = Visibility.Hidden;
 		if (i < 0) {
-			Debug_.Print("should never be -1");
 			Current = null;
 		} else {
 			Current = _channels[i];
 			_lwi.Hide(Current);
 			Current.Visibility = Visibility.Visible;
-			App.Commands[nameof(Menus.Tools.Output.Output_close_channel)].Enable(i > 0);
 		}
+		App.Commands[nameof(Menus.Tools.Output.Output_close_channel)].Enable(i > 0);
 	}
 	
 	public Channel FindChannel(string name) {
@@ -92,7 +90,7 @@ class PanelOutput {
 		_grid.Children.Remove(c);
 		_lb.Items.Remove(c.li_);
 		_channels.Remove(c);
-		if (c.Icon != null) _resurrectIcon[c.Name] = c.Icon;
+		if (c.Icon != null) _icons[c.Name] = c.Icon;
 		c.Dispose();
 	}
 	
@@ -110,16 +108,15 @@ class PanelOutput {
 			Visibility = Visibility.Hidden;
 			
 			AaInitReadOnlyAlways = true;
-			AaInitTagsStyle = AaTagsStyle.AutoWithPrefix;
+			AaInitTagsStyle = TagsStyle.AutoWithPrefix;
 			AaInitImages = true;
 			AaNoMouseSetFocus = MButtons.Middle;
 			
-			li_ = new() { Content = name, ToolTip = tooltip ?? name };
+			li_ = new() { ToolTip = tooltip ?? name, Content = Name, MinWidth = 25, MaxWidth = 45 };
 			li_.UiaSetName("Channel - " + name);
-			var k = li_.Padding; li_.Width = 18 + k.Left + k.Right;
 			
 			if (!isDefault) {
-				if (_p._resurrectIcon.Remove(name, out var icon)) Icon = icon;
+				if (_p._icons.Remove(name, out var icon)) Icon = icon;
 				li_.MouseDown += (_, e) => { if (e.ChangedButton == System.Windows.Input.MouseButton.Middle) _p._CloseChannel(this); };
 			}
 			
@@ -203,8 +200,6 @@ class PanelOutput {
 		
 		public void Copy() { Call(SCI_COPY); }
 		
-		//public void Find() { Panels.Find.CtrlF(this); }
-		
 		protected override IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled) {
 			//WndUtil.PrintMsg(out var s, default, msg, wParam, lParam); print.qm2.write(s);
 			switch (msg) {
@@ -225,6 +220,7 @@ class PanelOutput {
 		
 		internal readonly List<PrintServerMessage> messages_ = [];
 		internal long lastTimeShouldBeVisible_;
+		internal bool hasIndicator_;
 		
 		internal void ProcessMessages_() {
 			if (messages_.Count == 0 || AaWnd.Is0) return;
@@ -236,8 +232,10 @@ class PanelOutput {
 	}
 	
 	void _ProcessMessages() {
-		long time = Environment.TickCount64;
+		bool haveMessagesOrShow = false;
 		Channel selectChannel = null;
+		long time = Environment.TickCount64;
+		string debugging = Panels.Debug.DebuggingFile?.DisplayName;
 		
 		while (App.PrintServer.GetMessage(out var m)) {
 			if (m.Type == PrintServerMessageType.TaskEvent) {
@@ -245,22 +243,29 @@ class PanelOutput {
 				continue;
 			}
 			
-			var channel = FindChannel(m.Channel);
+			//if debugging, let's write to the debugger's channel, to avoid switching channels
+			string channelName = m.Channel;
+			if (debugging != null && channelName != PanelDebug.print.Name && m.Type == PrintServerMessageType.Write && m.Caller == debugging) {
+				channelName = PanelDebug.print.Name;
+			}
+			
+			var channel = FindChannel(channelName);
 			if (channel == null) {
-				if (m.Type is PrintServerMessageType.ChannelIcon) _resurrectIcon[m.Channel] = m.Text;
+				if (m.Type is PrintServerMessageType.ChannelIcon) _icons[channelName] = m.Text;
 				if (!(m.Type is PrintServerMessageType.Write or PrintServerMessageType.ChannelShow)) continue;
-				channel = new(this, m.Channel);
+				channel = new(this, channelName);
 			}
 			
 			switch (m.Type) {
 			case PrintServerMessageType.Write:
 				_PreprocessTextMessage(m);
-				if (!m.Quiet) selectChannel = channel;
-				if (!m.Quiet || channel == Current) channel.lastTimeShouldBeVisible_ = time;
+				_history.Add(m);
+				if (!m.Quiet) { selectChannel = channel; channel.lastTimeShouldBeVisible_ = time; }
 				break;
 			case PrintServerMessageType.ChannelShow:
 				selectChannel = channel;
 				channel.lastTimeShouldBeVisible_ = time;
+				haveMessagesOrShow = true;
 				continue;
 			case PrintServerMessageType.ChannelIcon:
 				channel.Icon = m.Text;
@@ -268,10 +273,12 @@ class PanelOutput {
 			}
 			
 			channel.messages_.Add(m);
+			haveMessagesOrShow = true;
 		}
+		if (!haveMessagesOrShow) return;
 		
 		foreach (var v in _channels) {
-			if (v != selectChannel) _lwi.Show(v, time);
+			if (v != selectChannel && selectChannel != null) _lwi.Show(v, time);
 			v.ProcessMessages_();
 		}
 		
@@ -280,6 +287,30 @@ class PanelOutput {
 			if (!P.IsVisible) _leaf.Visible = true;
 		}
 	}
+	
+	struct _LastWriteIndicator {
+		//static Brush s_brush = Brushes.Khaki; //for background
+		static Brush s_brush = Brushes.LightGreen; //for border left
+		
+		public void Show(Channel channel, long time) {
+			if (time - channel.lastTimeShouldBeVisible_ < 2000) { //rejected: if older, detect input idle...
+				if (!channel.hasIndicator_) {
+					channel.hasIndicator_ = true;
+					//channel.li_.SetValue(Control.BackgroundProperty, s_brush);
+					channel.li_.SetValue(Control.BorderBrushProperty, s_brush);
+				}
+			}
+		}
+		
+		public void Hide(Channel channel) {
+			if (channel.hasIndicator_) {
+				channel.hasIndicator_ = false;
+				//channel.li_.ClearValue(Control.BackgroundProperty);
+				channel.li_.ClearValue(Control.BorderBrushProperty);
+			}
+		}
+	}
+	_LastWriteIndicator _lwi;
 	
 	void _PreprocessTextMessage(PrintServerMessage m) {
 		//create links in compilation errors/warnings or run-time stack trace
@@ -296,12 +327,6 @@ class PanelOutput {
 			} else if ((i = s.Find("   at ") + 1) >= 0 && s.Find(":line ", i) > 0) { //stack trace with source file info
 				_ModifyStackTraces(m);
 			}
-		}
-		
-		if (m.Text.Length <= 10_000) { //* 100 = 2 MB
-			_history.Enqueue(m);
-			if (_history.Count > 100) _history.Dequeue();
-			//TODO: preserve at least 10 messages of each channel
 		}
 	}
 	static regexp s_rxCompError;
@@ -393,8 +418,65 @@ class PanelOutput {
 	readonly StringBuilder _sbST = new();
 	static regexp s_rxStack, s_rxClosingTags, s_rxAtLine, s_rxLiteral;
 	
+	#region history
+	
+	class _History {
+		QueueArray<object> _q = new(100);
+		
+		public void Add(PrintServerMessage m) {
+			Debug.Assert(m.Type == PrintServerMessageType.Write);
+			
+			if (m.Text.Length > 10_000) return;
+			
+			if (_q.Count == 0) {
+				_q.Enqueue(m);
+				return;
+			}
+			
+			//Avoid likely-nonimportant frequent messages wiping out likely-important non-frequent messages from the history.
+			//Place frequent messages from the same channel/source in a list of limited length, and queue that list.
+			ref var last = ref _q[^1];
+			PrintServerMessage p = last switch { PrintServerMessage k => k, QueueArray<PrintServerMessage> k => k[^1], _ => null };
+			if (m.Channel == p.Channel && m.Caller == p.Caller && m.TimeUtc - p.TimeUtc < 50_000_0) { //50 ms
+				switch (last) {
+				case QueueArray<PrintServerMessage> a:
+					if (a.Count >= 32) a.Dequeue();
+					a.Enqueue(m);
+					break;
+				case PrintServerMessage k:
+					var g = new QueueArray<PrintServerMessage>();
+					g.Enqueue(k);
+					g.Enqueue(m);
+					last = g;
+					break;
+				}
+			} else {
+				if (_q.Count >= 100) _q.Dequeue();
+				_q.Enqueue(m);
+			}
+		}
+		
+		public List<PrintServerMessage> ToFlatReverseList() {
+			if (_q.Count == 0) return [];
+			List<PrintServerMessage> a = new(_q.Count * 2);
+			for (int i = _q.Count; --i >= 0;) {
+				var v = _q[i];
+				switch (v) {
+				case PrintServerMessage m:
+					a.Add(m);
+					break;
+				case QueueArray<PrintServerMessage> m:
+					for (int j = m.Count; --j >= 0;) a.Add(m[j]);
+					break;
+				}
+			}
+			return a;
+		}
+	}
+	
 	public void History() {
-		if (_history.Count == 0) return;
+		var a = _history.ToFlatReverseList();
+		if (a.Count == 0) return;
 		
 		var p = new KPopupListBox { PlacementTarget = P, Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint };
 		var xaml = """
@@ -407,8 +489,6 @@ class PanelOutput {
 """;
 		p.Control.ItemTemplate = (DataTemplate)XamlReader.Parse(xaml);
 		p.Control.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-		var a = _history.ToArray();
-		Array.Reverse(a);
 		p.Control.ItemsSource = a;
 		
 		p.OK += o => {
@@ -424,22 +504,5 @@ class PanelOutput {
 		});
 	}
 	
-	struct _LastWriteIndicator {
-		static Brush s_brush;
-		
-		public void Show(Channel channel, long time) {
-			if (time - channel.lastTimeShouldBeVisible_ < 2000) { //TODO: if older, detect input idle...
-				//print.qm2.write(channel.Name, time, channel.lastTimeShouldBeVisible_, time - channel.lastTimeShouldBeVisible_);
-				s_brush ??= Brushes.Green;
-				var li = channel.li_;
-				if (li.ReadLocalValue(Control.BorderBrushProperty) == DependencyProperty.UnsetValue) li.SetValue(Control.BorderBrushProperty, s_brush);
-			}
-		}
-		
-		public void Hide(Channel channel) {
-			var li = channel.li_;
-			if (li.ReadLocalValue(Control.BorderBrushProperty) != DependencyProperty.UnsetValue) li.ClearValue(Control.BorderBrushProperty);
-		}
-	}
-	_LastWriteIndicator _lwi;
+	#endregion
 }

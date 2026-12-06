@@ -80,7 +80,7 @@ class PanelEdit {
 			UpdateUI_EditEnabled_();
 		} else {
 			var path = f.FilePath;
-			KScintilla.aaaFileLoaderSaver fls = new();
+			KScintilla.FileLoaderSaver fls = new();
 			try { fls.Load(path); }
 			catch (Exception ex) { print.it("Failed to open file. " + ex.Message); return false; }
 			

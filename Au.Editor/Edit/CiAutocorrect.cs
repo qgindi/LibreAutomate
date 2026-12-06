@@ -891,7 +891,7 @@ class CiAutocorrect {
 		void _OnUndoAddSimpleNewline() {
 			int pos = cd.pos;
 			cd.sci.AaTextChanged += _doc_AaTextChanged;
-			void _doc_AaTextChanged(KScintilla.AaEventHandlerArgs e) {
+			void _doc_AaTextChanged(KScintilla.NotificationArgs e) {
 				e.c.AaTextChanged -= _doc_AaTextChanged;
 				if (e.n.modificationType.Has(Sci.MOD.SC_PERFORMED_UNDO)) {
 					App.Dispatcher.InvokeAsync(() => {
@@ -1125,7 +1125,7 @@ class CiAutocorrect {
 			}
 		}
 		
-		unsafe void _doc_AaTextChanged(KScintilla.AaEventHandlerArgs e) {
+		unsafe void _doc_AaTextChanged(KScintilla.NotificationArgs e) {
 			if (e.n.modificationType.Has(Sci.MOD.SC_MOD_INSERTTEXT) && ++_insertedCount == 1) {
 				int start8 = e.n.position, end8 = start8 + e.n.length;
 				var doc = e.c;

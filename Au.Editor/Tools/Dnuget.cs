@@ -30,6 +30,8 @@ class DNuget : KDialogWindow {
 		}
 	}
 	
+	static readonly PrintChannel print = new("NuGet", false, "*SimpleIcons.NuGet @14" + EdIcons.black);
+	
 	readonly TextBox _tPackage;
 	readonly ComboBox _cbFolder, _cbSource;
 	readonly KTreeView _tv;
@@ -122,6 +124,7 @@ class DNuget : KDialogWindow {
 	}
 	
 	async void _Install(string folder = null) {
+		print.clear();
 		folder ??= _cbFolder.Text.Trim();
 		var package = _tPackage.Text.Trim();
 		_NormalizeCopiedPackageString(ref package);
@@ -534,6 +537,7 @@ class DNuget : KDialogWindow {
 	}
 	
 	async void _Uninstall() {
+		print.clear();
 		using var _ = _disabler.Disable();
 		if (!await _UninstallWhenUninstallingOrMoving(_Selected)) return;
 		print.it("========== Finished ==========");
@@ -573,6 +577,7 @@ class DNuget : KDialogWindow {
 	}
 	
 	async void _Update(bool showVersionsMenu) {
+		print.clear();
 		var t = _Selected;
 		var s = t.Name;
 		
@@ -592,6 +597,7 @@ class DNuget : KDialogWindow {
 	}
 	
 	async void _Move() {
+		print.clear();
 		var t = _Selected;
 		
 		var otherFolders = _folders.ToList();
@@ -818,9 +824,9 @@ class DNuget : KDialogWindow {
 				try {
 					var r = internet.http.Get(url, auth: _auth);
 					if (r.IsSuccessStatusCode) return r.Json();
-					Debug_.PrintIf(r.StatusCode != System.Net.HttpStatusCode.NotFound, r);
+					Debug_.PrintIf(r.StatusCode != System.Net.HttpStatusCode.NotFound, $"package={package}\nurl={url}\n{r}");
 				}
-				catch (Exception ex) { Debug_.Print(ex); }
+				catch (Exception ex) { Debug_.Print($"package={package}\nurl={url}\n{ex}"); }
 			}
 			return null;
 		}

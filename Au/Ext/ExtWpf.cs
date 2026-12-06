@@ -599,7 +599,7 @@ public static class ExtWpf {
 	/// Call before the toolbar is loaded.
 	/// </summary>
 	/// <param name="t"></param>
-	/// <param name="hideGrip">Hide grip. Sets <c>SetIsLocked</c> <c>true</c>.</param>
+	/// <param name="hideGrip">Hide grip.</param>
 	/// <param name="hideOverflow">Hides the overflow button while it is disabled.</param>
 	/// <exception cref="InvalidOperationException">Loaded.</exception>
 	public static void HideGripAndOverflow(this ToolBar t, bool hideGrip = true, bool hideOverflow = true) {
