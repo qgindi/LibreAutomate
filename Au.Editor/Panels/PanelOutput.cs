@@ -52,7 +52,7 @@ class PanelOutput {
 			Current = null;
 		} else {
 			Current = _channels[i];
-			_lwi.Hide(Current);
+			_IndicatorHide(Current);
 			Current.Visibility = Visibility.Visible;
 		}
 		App.Commands[nameof(Menus.Tools.Output.Output_close_channel)].Enable(i > 0);
@@ -262,6 +262,9 @@ class PanelOutput {
 				_history.Add(m);
 				if (!m.Quiet) { selectChannel = channel; channel.lastTimeShouldBeVisible_ = time; }
 				break;
+			case PrintServerMessageType.Clear:
+				if (channel != Current) _IndicatorHide(channel);
+				break;
 			case PrintServerMessageType.ChannelShow:
 				selectChannel = channel;
 				channel.lastTimeShouldBeVisible_ = time;
@@ -278,51 +281,51 @@ class PanelOutput {
 		if (!haveMessagesOrShow) return;
 		
 		foreach (var v in _channels) {
-			if (v != selectChannel && selectChannel != null) _lwi.Show(v, time);
 			v.ProcessMessages_();
 		}
 		
 		if (selectChannel != null) {
 			selectChannel.Select();
+			
+			foreach (var v in _channels) {
+				if (v != selectChannel) _IndicatorShow(v, time);
+			}
+			
 			if (!P.IsVisible) _leaf.Visible = true;
 		}
 	}
 	
-	struct _LastWriteIndicator {
-		//static Brush s_brush = Brushes.Khaki; //for background
-		static Brush s_brush = Brushes.LightGreen; //for border left
-		
-		public void Show(Channel channel, long time) {
-			if (time - channel.lastTimeShouldBeVisible_ < 2000) { //rejected: if older, detect input idle...
-				if (!channel.hasIndicator_) {
-					channel.hasIndicator_ = true;
-					//channel.li_.SetValue(Control.BackgroundProperty, s_brush);
-					channel.li_.SetValue(Control.BorderBrushProperty, s_brush);
-				}
-			}
-		}
-		
-		public void Hide(Channel channel) {
-			if (channel.hasIndicator_) {
-				channel.hasIndicator_ = false;
-				//channel.li_.ClearValue(Control.BackgroundProperty);
-				channel.li_.ClearValue(Control.BorderBrushProperty);
+	void _IndicatorShow(Channel channel, long time) {
+		if (time - channel.lastTimeShouldBeVisible_ < 2000) { //rejected: if older, detect input idle...
+			if (!channel.hasIndicator_) {
+				channel.hasIndicator_ = true;
+				channel.li_.SetValue(Control.BorderBrushProperty, s_indicatorBrush);
 			}
 		}
 	}
-	_LastWriteIndicator _lwi;
+	static Brush s_indicatorBrush = Brushes.LightGreen; //border left
+	
+	void _IndicatorHide(Channel channel) {
+		if (channel.hasIndicator_) {
+			channel.hasIndicator_ = false;
+			if (channel != Current) channel.li_.ClearValue(Control.BorderBrushProperty);
+			//else the control's OnSelectionChanged replaces the brush
+		}
+	}
 	
 	void _PreprocessTextMessage(PrintServerMessage m) {
 		//create links in compilation errors/warnings or run-time stack trace
 		var s = m.Text; int i;
 		if (s.Length >= 22) {
 			if (s.Starts("<><lc #") && (s.Eq(13, ">Compilation: ") || s.Eq(13, ">Can't export "))) { //compilation. Or error in meta while exporting.
-				s_rxCompError ??= new regexp(@"(?m)^\[(.+?)(\((\d+),(\d+)\))?\]: ((?:error|warning) [^:\r\n]+)");
-				m.Text = s_rxCompError.Replace(s, x => {
-					var f = App.Model?.FindByFilePath(x[1].Value);
-					if (f == null) return x[0].Value;
-					var sEW = x[5].Value;
-					return $"<open {f.IdStringWithWorkspace}|{x[3].Value}|{x[4].Value}>{f.Name}{x[2].Value}<>: <c {(sEW[0] == 'e' ? "red" : "green")}>{sEW}<>";
+				s_rxCompError ??= new regexp(@"(?m)^\[(.+?)(\((\d+),(\d+)\))?\]: ((?:error|warning) [^:\r\n]+): (.+)$");
+				m.Text = s_rxCompError.Replace(s, (in m, b) => {
+					if (App.Model.FindByFilePath(m[1].Value) is { } f) {
+						string ewColor = m[5].Chars[0] == 'e' ? "red" : "green";
+						b.Append($"<open {f.IdStringWithWorkspace}|{m[3].Chars}|{m[4].Chars}>{f.Name}{m[2].Chars}<>: <c {ewColor}>{m[5].Chars}<>: <_>{m[6].Chars}</_>");
+					} else {
+						b.Append(m.Chars);
+					}
 				});
 			} else if ((i = s.Find("   at ") + 1) >= 0 && s.Find(":line ", i) > 0) { //stack trace with source file info
 				_ModifyStackTraces(m);
@@ -375,17 +378,25 @@ class PanelOutput {
 			
 			b.Append(s, appendFrom, start - appendFrom); appendFrom = end;
 			
+			if (App.IsAtHome) { //remove the annoying last `at LA.App.Main...` line
+				var span = s.AsSpan(start, end - start).TrimEnd();
+				int iLast = span.LastIndexOf('\n') + 1;
+				if (span.Eq(iLast, "   at LA.App.Main(String[] args)")) end -= span.Length - iLast;
+			}
+			
 			//for each line that has source file info
 			bool modified = false;
 			s_rxAtLine ??= new regexp(@"(?m)^   at (.+?\)) in ([^\r\n<]+):line (\d+)$");
-			foreach (var m in s_rxAtLine.FindAll(s, start..end)) {
+			foreach (var m in s_rxAtLine.FindAllV(s, start..end)) {
 				var f = App.Model?.FindByFilePath(m[2].Value); if (f == null) continue;
-				b.AppendFormat("{3}   at <open {0}|{1}>line {1}<> in <bc #FAFAD2>{2}<>{4}", f.IdStringWithWorkspace, m[3].Value, f.Name, inLiteral ? "</\a>" : "", inLiteral ? "<\a>" : "");
+				if (inLiteral) b.Append("</\a>");
+				var line = m[3].Chars;
+				b.Append($"   at <open {f.IdStringWithWorkspace}|{line}>line {line}<> in <bc #FAFAD2>{f.Name}<>");
+				if (inLiteral) b.Append("<\a>");
 				bool isMain = f.IsScript && 0 != s.Eq(m[1].Start, false, "Program.<Main>$(String[] args)", "Program..ctor(String[] args)", "Script..ctor(String[] args)");
 				if (!isMain) {
-					var method = m[1].Value;
-					bool lit = !inLiteral && method.Contains('<');
-					b.AppendFormat("{1}, {0}{2}", method, lit ? "<\a>" : "", lit ? "</\a>" : "");
+					var method = m[1].Chars;
+					if (!inLiteral && method.Contains('<')) b.Append("<\a>, ").Append(method).Append("</\a>"); else b.Append(", ").Append(method);
 				}
 				b.AppendLine();
 				modified = true;

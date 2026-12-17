@@ -558,7 +558,11 @@ class CiSnippetMode {
 		_isSurround = !selectedText.NE();
 		
 		//replace escape sequences in an easy but not perfect way
-		bool escaped = 0 != s.RxReplace(@"\\[$}\\]", m => m.Subject[m.End - 1] switch { '$' => "\uf100", '}' => "\uf101", _ => "\uf102" }, out s); //Unicode private use area
+		bool escaped = false;
+		s = s.RxReplace(@"\\[$}\\]", (in m, b) => {
+			escaped = true;
+			b.Append(m.Chars[^1] switch { '$' => "\uf100", '}' => "\uf101", _ => "\uf102" }); //Unicode private use area
+		});
 		
 		//in a `/* */` use c_markAlt instead of c_markComment
 		var blockComments = s.RxIsMatch(@"/\*.+?\*/") && CiUtil.CreateSyntaxTree(s) is { } cu ? cu.DescendantTrivia().Where(o => o.Kind() is SyntaxKind.MultiLineCommentTrivia or SyntaxKind.MultiLineDocumentationCommentTrivia).Select(o => o.Span).ToArray() : null;

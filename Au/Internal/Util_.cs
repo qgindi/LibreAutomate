@@ -43,6 +43,10 @@ static unsafe class Not_ {
 		[CallerArgumentExpression("o")] string paramName = null) {
 		if (o is null) throw new ArgumentNullException(paramName);
 	}
+	internal static void Null<T>(ReadOnlySpan<T> o,
+		[CallerArgumentExpression("o")] string paramName = null) {
+		if (o.IsNull()) throw new ArgumentNullException(paramName);
+	}
 	internal static T NullRet<T>(T o,
 		[CallerArgumentExpression("o")] string paramName = null) where T : class {
 		if (o is null) throw new ArgumentNullException(paramName);

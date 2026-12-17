@@ -203,9 +203,9 @@ public partial class dialog {
 		(_links ??= [[], [], []])[caller] = t.links; //replace old items in _links
 		
 		int i = 0;
-		return t.text.RxReplace(@"<a\K(?=>.+?</a>)", m => {
-			if (i == t.links.Length) return "";
-			return $" href=\"{c_guidLink};{caller};{i++}\"";
+		return t.text.RxReplace(@"<a\K(?=>.+?</a>)", (in m, b) => {
+			if (i == t.links.Length) return;
+			b.Append($" href=\"{c_guidLink};{caller};{i++}\"");
 		});
 	}
 	const string c_guidLink = "37de6377cf1c43a2a6eb9a7945fca3c0";

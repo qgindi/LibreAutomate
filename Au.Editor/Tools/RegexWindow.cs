@@ -566,7 +566,7 @@ A script run is a sequence of characters that are all from the same script.
 <+a>$'<>  -  string part after match.
 <+a>$_<>  -  whole string.
 <+a>$*<>  -  the name of the last reached mark or other named <+p backtracking>verb<> like <.r>(*MARK:NAME)<>.
-<+a ${+`|`}>${+func}<>  -  call a function added with <help>regexp.addReplaceFunc<> and use its return value.
+<+a ${+`|`}>${+func}<>  -  call a function added with <help>regexp.addReplaceFunc<>.
 <+a ${+`|`}>${+func(group)}<>  -  call function with group number or name.
 <+a ${+`|`}>${+func(group, string)}<>  -  call function with some string.
 <+a>$$<>  -  $ character.

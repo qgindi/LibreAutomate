@@ -12,7 +12,7 @@ partial class PanelDebug {
 		
 		public _MiRecord(RStr s) {
 			if (char.IsAsciiDigit(s[0])) {
-				if (!s.ToInt_(out token, out int e)) throw new ArgumentException();
+				if (!s.ToInt(out token, 0, out int e)) throw new ArgumentException();
 				s = s[e..];
 			}
 			kind = s[0];

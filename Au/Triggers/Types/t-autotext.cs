@@ -439,10 +439,10 @@ public class AutotextTriggers : ITriggers, IEnumerable<AutotextTrigger> {
 				for (i = 0; i < c_bufLen; i++) if (!_text[i].isWordChar) break;
 				if (i == c_bufLen) {
 					if (!isWordChar) { _len = 0; return; }
-					i = c_bufLen - 20; //remove several first chars. Triggers will not match anyway, because max string lenhth is 100.
+					i = c_bufLen - 20; //remove several first chars. Triggers will not match anyway, because max string length is 100.
 				}
 				nc = c_bufLen - ++i;
-				fixed (_Char* p = _text) Api.memmove(p, p + i, nc * sizeof(_Char));
+				fixed (_Char* p = _text) MemoryUtil.Copy(p + i, p, nc * sizeof(_Char));
 			}
 			
 			_text[nc] = new _Char(c, isWordChar);

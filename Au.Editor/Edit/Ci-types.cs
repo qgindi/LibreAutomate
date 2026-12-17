@@ -52,10 +52,10 @@ class CiComplItem : ITreeViewItem {
 		}
 	}
 	
-	public IEnumerable<ISymbol> Symbols {
+	public IReadOnlyList<ISymbol> Symbols {
 		get {
-			if (_symbols is ISymbol sym) _symbols = new ISymbol[1] { sym };
-			return _symbols as IEnumerable<ISymbol>;
+			if (_symbols is ISymbol sym) _symbols = (ISymbol[])[sym];
+			return _symbols as IReadOnlyList<ISymbol>;
 		}
 	}
 	

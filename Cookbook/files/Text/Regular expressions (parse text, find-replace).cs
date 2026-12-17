@@ -52,16 +52,24 @@ print.it(n, s3);
 
 /// Find-replace using a callback function.
 
+#if true //simpler
 var s4 = s.RxReplace(@"\b([a-z])(\w+)", m => m[1].Value.Upper() + m[2].Value);
 print.it(s4);
 
-var s5 = s.RxReplace(@"\b(\w+?)(\d+)\b", m => m.ExpandReplacement("$1+$2").Upper());
+var s5 = s.RxReplace(@"\b(\w+?)(\d+)\b", m => m.ExpandReplacement("$1+$2"));
 print.it(s5);
+#else //better performance
+var s4 = s.RxReplace(@"\b([a-z])(\w+)", (in m, b) => { b.Append($"{m[1].Value.Upper()}{m[2].Chars}"); });
+print.it(s4);
+
+var s5 = s.RxReplace(@"\b(\w+?)(\d+)\b", (in m, b) => { m.ExpandReplacement("$1+$2", b); });
+print.it(s5);
+#endif
 
 /// Find-replace using a custom function in the replacement string.
 
-regexp.addReplaceFunc("Upper", (m, g, v) => m[g].Value.Upper());
-regexp.addReplaceFunc("Add", (m, g, v) => (m[g].Value.ToInt() + v.ToInt()).ToString());
+regexp.addReplaceFunc("Upper", (in m, g, v, b) => b.Append(m[g].Value.Upper()));
+regexp.addReplaceFunc("Add", (in m, g, v, b) => b.Append((long.Parse(m[g].Chars) + long.Parse(v)).ToString()));
 
 print.it(s.RxReplace(@"\b(\w+?)(\d+)\b", "${+Upper}"));
 print.it(s.RxReplace(@"\b([a-z])(\w+)\b", "${+Upper(1)}$2")); //1 is group index

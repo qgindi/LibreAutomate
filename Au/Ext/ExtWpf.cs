@@ -286,11 +286,11 @@ public static class ExtWpf {
 		}
 	}
 	
-	static internal bool ParseWindowStartupNameRectOrXY_(ReadOnlySpan<char> name, out RECT r, IntPtr hook = 0) {
+	static internal bool ParseWindowStartupNameRectOrXY_(RStr name, out RECT r, IntPtr hook = 0) {
 		r = default;
 		if (name.Starts("m8KFOuCJOUmjziONcXEi3A ")) {
 			name = name[23..];
-			if (name.ToInt_(out int hook2, out int end) && name.Eq(end, ' ') && (hook == 0 || hook2 == hook)) {
+			if (name.ToInt(out int hook2, 0, out int end) && name.Eq(end, ' ') && (hook == 0 || hook2 == hook)) {
 				var s = name[++end..].ToString();
 				if (name[^1] == ';') {
 					r = RECT.FromLTRB(s.ToInt(0, out end), s.ToInt(end), int.MinValue, int.MinValue);

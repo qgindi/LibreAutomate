@@ -164,40 +164,39 @@ static class GenerateCode {
 				}
 				if (methodName.Starts("__")) methodName = methodName[1..];
 			}
-			_FormatDelegete(b, null, t, methodName, semo, pos);
+			_FormatDelegate(b, null, t, methodName, semo, pos);
 			b.AppendLine("</code>");
 			print.it(b);
 			return true;
 		}
 	}
 	
-	static void _FormatDelegete(StringBuilder b, bool? lambda, INamedTypeSymbol t, string methodName, SemanticModel semo, int pos, string printEvent = null) {
+	static void _FormatDelegate(StringBuilder b, bool? lambda, INamedTypeSymbol t, string methodName, SemanticModel semo, int pos, string printEvent = null) {
 		_sdf1 ??= new SymbolDisplayFormat(
 			genericsOptions: SymbolDisplayGenericsOptions.IncludeTypeParameters,
 			memberOptions: SymbolDisplayMemberOptions.IncludeParameters | SymbolDisplayMemberOptions.IncludeType | SymbolDisplayMemberOptions.IncludeRef,
 			miscellaneousOptions: SymbolDisplayMiscellaneousOptions.UseSpecialTypes | SymbolDisplayMiscellaneousOptions.EscapeKeywordIdentifiers,
-			parameterOptions: SymbolDisplayParameterOptions.IncludeType | SymbolDisplayParameterOptions.IncludeName | SymbolDisplayParameterOptions.IncludeParamsRefOut | SymbolDisplayParameterOptions.IncludeDefaultValue
+			parameterOptions: SymbolDisplayParameterOptions.IncludeType | SymbolDisplayParameterOptions.IncludeName | SymbolDisplayParameterOptions.IncludeModifiers | SymbolDisplayParameterOptions.IncludeDefaultValue
 			);
 		
 		var m = t.DelegateInvokeMethod;
 		
 		if (lambda != true) {
-			b.Append(m.ToMinimalDisplayString(semo, pos, _sdf1));
-			b.Replace(" Invoke(", $" {methodName}(");
+			var s = m.ToMinimalDisplayString(semo, pos, _sdf1);
+			b.Append(s.Replace(" Invoke(", $" {methodName}("));
 			_AppendBody(false);
 		}
 		
 		if (lambda != false) {
-			var s = "()";
-			if (m.Parameters.Any()) {
-				var format = _sdf1.WithMemberOptions(SymbolDisplayMemberOptions.IncludeParameters);
-				bool withTypes = m.Parameters.Any(o => o.RefKind != 0 || o.IsParams);
-				if (withTypes) format = format.RemoveParameterOptions(SymbolDisplayParameterOptions.IncludeDefaultValue);
-				else format = format.WithParameterOptions(SymbolDisplayParameterOptions.IncludeName);
-				s = m.ToMinimalDisplayString(semo, pos, format);
-				if (m.Parameters.Length == 1 && !withTypes) s = s[7..^1]; else s = s[6..]; //remove 'Invoke' and maybe '()'
+			bool paren = m.Parameters.Length is 0 or > 1 || m.Parameters[0].RefKind != 0;
+			if (paren) b.Append('(');
+			foreach (var p in m.Parameters) {
+				if (p.Ordinal > 0) b.Append(", ");
+				if (p.RefKind != 0) b.Append(p.RefKind switch { RefKind.In => "in ", RefKind.Out => "out ", RefKind.Ref => "ref ", RefKind.RefReadOnlyParameter => "ref readonly ", _ => null });
+				b.Append(p.Name);
 			}
-			b.Append(s).Append(" =>");
+			if (paren) b.Append(')');
+			b.Append(" =>");
 			if (lambda == true) _AppendBody(true); else b.AppendLine(" ");
 		}
 		
@@ -256,7 +255,7 @@ static class GenerateCode {
 							b1.AppendLine($"{funcName};");
 							b2.AppendLine();
 						}
-						_FormatDelegete(lambda ? b1 : b2, lambda, es.Type as INamedTypeSymbol, funcName, cd.semanticModel, cd.pos, es.Name);
+						_FormatDelegate(lambda ? b1 : b2, lambda, es.Type as INamedTypeSymbol, funcName, cd.semanticModel, cd.pos, es.Name);
 					} else found2 = true;
 				}
 			}

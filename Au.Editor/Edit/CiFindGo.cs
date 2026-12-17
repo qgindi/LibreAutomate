@@ -304,7 +304,7 @@ Filters: t Type, m Member, n Namespace.
 	const SymbolDisplayParameterOptions s_parameterDisplayOptions =
 		SymbolDisplayParameterOptions.IncludeType
 		| SymbolDisplayParameterOptions.IncludeName
-		| SymbolDisplayParameterOptions.IncludeParamsRefOut
+		| SymbolDisplayParameterOptions.IncludeModifiers
 		//| SymbolDisplayParameterOptions.IncludeOptionalBrackets
 		;
 	

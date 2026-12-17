@@ -1,7 +1,7 @@
 #if DEBUG
 global using ObsoleteInDebug = System.ObsoleteAttribute;
 #else
-global using ObsoleteInDebug = Au.Types.NotObsoleteInRelease;
+global using ObsoleteInDebug = Au.Types.NoAttribute_;
 #endif
 
 using System.Diagnostics.CodeAnalysis;
@@ -16,7 +16,7 @@ namespace Au.Types {
 	
 	///
 	[EditorBrowsable(EditorBrowsableState.Never), AttributeUsage(AttributeTargets.All)]
-	public sealed class NotObsoleteInRelease : Attribute { }
+	public sealed class NoAttribute_ : Attribute { }
 	
 	/// <summary>
 	/// If a class is derived from this class, editor adds undeclared Windows API to its completion list.

@@ -606,7 +606,7 @@ public class csvTable {
 	public void Set(Index row, int column, bool value) { this[row, column] = value ? "true" : "false"; }
 	
 	/// <summary>
-	/// Gets a field value converted to int. See <see cref="ExtString.ToInt(string, out int, int, STIFlags)"/>.
+	/// Gets a field value converted to int. See <see cref="ExtString.ToInt(RStr, out int, int, STIFlags)"/>.
 	/// </summary>
 	/// <param name="row">0-based row index.</param>
 	/// <param name="column">0-based column index.</param>
@@ -616,31 +616,31 @@ public class csvTable {
 	public bool Get(Index row, int column, out int value) => this[row, column].ToInt(out value);
 	
 	/// <summary>
-	/// Gets a field value converted to <c>uint</c>. See <see cref="ExtString.ToInt(string, out uint, int, STIFlags)"/>.
+	/// Gets a field value converted to <c>uint</c>. See <see cref="ExtString.ToInt(RStr, out uint, int, STIFlags)"/>.
 	/// </summary>
 	/// <inheritdoc cref="Get(Index, int, out int)"/>
 	public bool Get(Index row, int column, out uint value) => this[row, column].ToInt(out value);
 	
 	/// <summary>
-	/// Gets a field value converted to <c>long</c>. See <see cref="ExtString.ToInt(string, out long, int, STIFlags)"/>.
+	/// Gets a field value converted to <c>long</c>. See <see cref="ExtString.ToInt(RStr, out long, int, STIFlags)"/>.
 	/// </summary>
 	/// <inheritdoc cref="Get(Index, int, out int)"/>
 	public bool Get(Index row, int column, out long value) => this[row, column].ToInt(out value);
 	
 	/// <summary>
-	/// Gets a field value converted to <c>ulong</c>. See <see cref="ExtString.ToInt(string, out ulong, int, STIFlags)"/>.
+	/// Gets a field value converted to <c>ulong</c>. See <see cref="ExtString.ToInt(RStr, out ulong, int, STIFlags)"/>.
 	/// </summary>
 	/// <inheritdoc cref="Get(Index, int, out int)"/>
 	public bool Get(Index row, int column, out ulong value) => this[row, column].ToInt(out value);
 	
 	/// <summary>
-	/// Gets a field value converted to double. See <see cref="ExtString.ToNumber(string, out double, Range?, NumberStyles)"/>.
+	/// Gets a field value converted to double. See <see cref="ExtString.ToNumber(RStr, out double, Range?, NumberStyles)"/>.
 	/// </summary>
 	/// <inheritdoc cref="Get(Index, int, out int)"/>
 	public bool Get(Index row, int column, out double value) => this[row, column].ToNumber(out value);
 	
 	/// <summary>
-	/// Gets a field value converted to float. See <see cref="ExtString.ToNumber(string, out float, Range?, NumberStyles)"/>.
+	/// Gets a field value converted to float. See <see cref="ExtString.ToNumber(RStr, out float, Range?, NumberStyles)"/>.
 	/// </summary>
 	/// <inheritdoc cref="Get(Index, int, out int)"/>
 	public bool Get(Index row, int column, out float value) => this[row, column].ToNumber(out value);

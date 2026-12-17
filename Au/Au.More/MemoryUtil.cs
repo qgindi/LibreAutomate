@@ -129,20 +129,11 @@ public static unsafe class MemoryUtil {
 	}
 	
 	/// <summary>
-	/// Copies memory with <see cref="Buffer.MemoryCopy"/>.
+	/// Copies memory.
 	/// </summary>
-	/// <remarks>
-	/// If some part of memory blocks overlaps, this function is much slower than <see cref="Move"/>. Else same speed or slightly faster.
-	/// </remarks>
-	public static void Copy(void* from, void* to, nint size) => Buffer.MemoryCopy(from, to, size, size);
-	//speed Buffer.MemoryCopy vs memcpy, non-overlapped: same if small, slightly faster if big.
-	//speed Span.CopyTo vs Buffer.MemoryCopy: same if non-overlapped, slower if overlapped.
+	public static void Copy(void* from, void* to, nint size) => NativeMemory.Copy(from, to, (nuint)size);
 	
-	/// <summary>
-	/// Copies memory with API <ms>memmove</ms>.
-	/// </summary>
-	/// <remarks>
-	/// If some part of memory blocks overlaps, this function is much faster than <see cref="Copy"/>. Else same speed or slightly slower.
-	/// </remarks>
-	public static void Move(void* from, void* to, nint size) => Api.memmove(to, from, size);
+	///
+	[ObsoleteInDebug, EditorBrowsable(EditorBrowsableState.Never)] //now memmove always slower or same speed
+	public static void Move(void* from, void* to, nint size) => Copy(to, from, size);
 }

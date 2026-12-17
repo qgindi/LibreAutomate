@@ -110,7 +110,6 @@ static partial class App {
 		PrintServer.Start();
 #if DEBUG
 		print.qm2.use = !true;
-		_RemindToBuildAllPlatforms();
 #endif
 		_envVarUpdater = new();
 
@@ -292,16 +291,6 @@ static partial class App {
 	}
 	
 	static PrintChannel _printInfo => field.Name != null ? field : field = new PrintChannel("Info", true);
-
-#if DEBUG
-	static void _RemindToBuildAllPlatforms() {
-		if (IsAtHome)
-			if (filesystem.GetTime_(folders.ThisAppBS + @"..\Cpp", out var t64)) {
-				if (!filesystem.GetTime_(folders.ThisAppBS + @"32\AuCpp.dll", out var t32) || t64 > t32) _printInfo.it("Note: may need to build Cpp project x86.");
-				if (!filesystem.GetTime_(folders.ThisAppBS + @"64\ARM\AuCpp.dll", out var tARM) || t64 > tARM) _printInfo.it("Note: may need to build Cpp project ARM64.");
-			}
-	}
-#endif
 	
 	internal static void OnMainWindowLoaded_() {
 		if (IsPortable) {

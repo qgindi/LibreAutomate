@@ -234,7 +234,8 @@ static class ModifyCode {
 		//Before formatting, in blank lines add a marker (doc comment). The same in lines containing only //comment.
 		//Other ways: 1. Modify Roslyn code; too difficult etc. 2. Fix formatted code; not 100% reliable.
 		const string c_mark = "///\a\b"; const int c_markLen = 5;
-		int nw = (s_rx1 ??= new(@"(?m)^\h*\K(?=\R|//(?!/(?!/)))")).Replace(code, c_mark, out code, range: from..to);
+		s_rx1 ??= new(@"(?m)^\h*\K(?=\R|//(?!/(?!/)))");
+		int nw = s_rx1.Replace(code, c_mark, out code, range: from..to);
 		if (nw > 0 || changedCode) {
 			root = root.SyntaxTree.WithChangedText(SourceText.From(code)).GetCompilationUnitRoot();
 			if (root.GetText().Length != code.Length) { Debug_.Print("bad new code"); return false; }

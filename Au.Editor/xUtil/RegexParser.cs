@@ -12,9 +12,9 @@ static class RegexParser {
 		int i = 0, ii = 0;
 		bool altExtClasses = false;
 		
-		while (s.Eq(i, "(*") && s_rx1.Match(s, 0, out var r1, (i + 2)..)) {
+		while (s.Eq(i, "(*") && s_rx1.MatchV(s, out var r1, (i + 2)..)) {
 			if (r1.Length == 3 && s.Eq(i + 2, "EC")) altExtClasses = true; //au mod: (*EC) sets flag PCRE2_ALT_EXTENDED_CLASS. Without it cannot correctly format or validate the regex; also users could not use this feature in the Find tool etc.
-			i = r1.end;
+			i = r1.End;
 		}
 		if (i > 0) _Add(0, i, EStyle.RxOption);
 		

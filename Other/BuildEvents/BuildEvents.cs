@@ -72,7 +72,14 @@ void _ExitEditor() {
 }
 
 bool _CopyAuCppDllIfNeed(string platform, bool editor) {
-	string src = $@"{solutionDirBS}Cpp\bin\{args[1]}\{platform}\AuCpp.dll";
+	string config = args[1];
+	if (editor && config == "Debug") { //sometimes Cpp project config is Release when solution config is Debug. Pick the newer dll.
+		filesystem.GetProp_($@"{solutionDirBS}Cpp\bin\Debug\{platform}\AuCpp.dll", out var pd);
+		filesystem.GetProp_($@"{solutionDirBS}Cpp\bin\Release\{platform}\AuCpp.dll", out var pr);
+		if (pr.time > pd.time) config = "Release";
+	}
+
+	string src = $@"{solutionDirBS}Cpp\bin\{config}\{platform}\AuCpp.dll";
 	string dest = $@"{solutionDirBS}_\{platform switch { "Win32" => "32", "x64" => "64", "ARM64" => @"64\ARM", _ => throw new ArgumentException("platform") }}\AuCpp.dll";
 	if (!filesystem.getProperties(src, out var p1)) { if (!editor) print.it("Failed `filesystem.getProperties(src)`"); return false; }
 	filesystem.getProperties(dest, out var p2);
@@ -170,7 +177,7 @@ int EditorPostBuild() {
 		var packs = @"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Host.win-";
 		var version = new DirectoryInfo(packs + "x64")
 			.GetDirectories(Environment.Version.ToString(2) + ".*")
-			.MaxBy(o => o.Name[..(o.Name.LastIndexOf('.') + 1)].ToInt())
+			.MaxBy(o => o.Name.AsSpan(0, o.Name.LastIndexOf('.') + 1).ToInt())
 			.Name;
 
 		string[] platforms = ["x64", "arm64", "x86"], platforms2 = ["64", @"64\ARM", "32"];

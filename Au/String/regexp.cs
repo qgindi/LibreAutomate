@@ -45,9 +45,12 @@ namespace Au;
 ///  print.it("//Replace:");
 /// print.it(x.Replace(s, "'$2$1'"));
 ///  print.it("//Replace with callback:");
-/// print.it(x.Replace(s, o => o.Value.Upper()));
+/// print.it(x.Replace(s, (in m, b) => b.Append(m.Value.Upper())));
 ///  print.it("//Replace with callback and ExpandReplacement:");
-/// print.it(x.Replace(s, o => { if(o.Length > 5) return o.ExpandReplacement("'$2$1'"); else return o[1].Value; }));
+/// print.it(x.Replace(s, (in m, b) => {
+/// 	if(m.Length > 5) m.ExpandReplacement("'$2$1'", b);
+/// 	else b.Append(m[1].Chars);
+/// }));
 ///  
 ///  print.it("//Split:");
 /// print.it(new regexp(@" *, *").Split(s));
@@ -64,9 +67,9 @@ namespace Au;
 /// if(s.RxMatch(rx, out var m)) print.it(m.Value, m[1].Value, m[2].Value);
 ///  
 ///  print.it("//RxMatch, get only string:");
-/// if(s.RxMatch(rx, 0, out var s0)) print.it(s0);
+/// if(s.RxMatch(rx, 0, out string s0)) print.it(s0);
 ///  print.it("//RxMatch, get only string of group 1:");
-/// if(s.RxMatch(rx, 1, out var s1)) print.it(s1);
+/// if(s.RxMatch(rx, 1, out string s1)) print.it(s1);
 ///  
 ///  print.it("//RxFindAll with foreach:");
 /// foreach(var v in s.RxFindAll(rx)) print.it(v.Value, v[1].Value, v[2].Value);
@@ -88,15 +91,15 @@ namespace Au;
 /// print.it(s.RxReplace(rx, "'$2$1'"));
 ///  
 ///  print.it("//RxReplace with callback:");
-/// print.it(s.RxReplace(rx, o => o.Value.Upper()));
+/// print.it(s.RxReplace(rx, (in m, b) => b.Append(m.Value.Upper())));
 ///  print.it("//RxReplace with callback and ExpandReplacement:");
-/// print.it(s.RxReplace(rx, o => { if(o.Length > 5) return o.ExpandReplacement("'$2$1'"); else return o[1].Value; }));
+/// print.it(s.RxReplace(rx, (in m, b) => {
+/// 	if(m.Length > 5) m.ExpandReplacement("'$2$1'", b);
+/// 	else b.Append(m[1].Chars);
+/// }));
 ///  
-///  print.it("//RxReplace, get replacement count:");
+///  print.it("//RxReplace, get the number of replacements:");
 /// if(0 != s.RxReplace(rx, "'$2$1'", out var s2)) print.it(s2);
-///  
-///  print.it("//RxReplace with callback, get replacement count:");
-/// if(0 != s.RxReplace(rx, o => o.Value.Upper(), out var s3)) print.it(s3);
 ///  
 ///  print.it("//RxSplit:");
 /// print.it(s.RxSplit(@" *, *"));
@@ -106,7 +109,7 @@ public unsafe class regexp {
 	Cpp.PcreCalloutT _pcreCallout; //our callout that calls the user's callout. This field protects the delegates from GC.
 	readonly byte _matchFlags; //RXMatchFlags specified in hi byte of ctor flags
 	
-	internal HandleRef _CodeHR => new HandleRef(this, _codeUnsafe); //pass this to PCRE API
+	internal HandleRef CodeHR_ => new HandleRef(this, _codeUnsafe); //pass this to PCRE API
 	
 	/// <summary>
 	/// Compiles regular expression string.
@@ -144,7 +147,7 @@ public unsafe class regexp {
 	/// <summary>
 	/// Sets callout callback function.
 	/// </summary>
-	/// <value>Callback delegate (eg lambda) or <c>null</c>.</value>
+	/// <value>Callback function or <c>null</c>.</value>
 	/// <remarks>
 	/// Callouts can be used to:
 	/// <br/>• Track the matching progress.
@@ -221,7 +224,7 @@ public unsafe class regexp {
 	public int GetGroupNumberOf(string groupName) {
 		Not_.Null(groupName);
 		fixed (char* p = groupName) {
-			int R = Cpp.pcre2_substring_nametable_scan(_CodeHR, p, null, null);
+			int R = Cpp.pcre2_substring_nametable_scan(CodeHR_, p, null, null);
 			if (R <= 0) {
 				if (R == -50) throw new ArgumentException("Multiple groups have name " + groupName); //-50 PCRE2_ERROR_NOUNIQUESUBSTRING
 				R = -1;
@@ -235,7 +238,7 @@ public unsafe class regexp {
 	/// </summary>
 	public int GetMaxGroupNumber() {
 		int R = 0;
-		Cpp.pcre2_pattern_info(_CodeHR, Cpp.PCRE2_INFO_.CAPTURECOUNT, &R);
+		Cpp.pcre2_pattern_info(CodeHR_, Cpp.PCRE2_INFO_.CAPTURECOUNT, &R);
 		return R;
 	}
 	
@@ -250,7 +253,7 @@ public unsafe class regexp {
 		if (s.IsNull()) { m = default; return -1; } //null
 		fixed (char* p = s) {
 			if (!rawFlags) flags = _GetMatchFlags(flags);
-			int rc = Cpp.Cpp_RegexMatch(_CodeHR, p != null ? p : (char*)&p, s.Length, start, flags, _pcreCallout, out m, needM, out BSTR errStr);
+			int rc = Cpp.Cpp_RegexMatch(CodeHR_, p != null ? p : (char*)&p, s.Length, start, flags, _pcreCallout, out m, needM, out BSTR errStr);
 			if (rc < -1) throw new AuException(errStr.ToStringAndDispose());
 			if (group != 0 && rc >= 0 && (uint)group >= m.vecCount) throw new ArgumentOutOfRangeException(nameof(group));
 			return rc;
@@ -306,9 +309,6 @@ public unsafe class regexp {
 	/// </param>
 	/// <exception cref="ArgumentOutOfRangeException">Invalid <i>range</i>.</exception>
 	/// <exception cref="AuException">The PCRE API function <c>pcre2_match</c> failed. Unlikely.</exception>
-	/// <remarks>
-	/// This function is similar to <see cref="Regex.IsMatch(string)"/>.
-	/// </remarks>
 	/// <example>
 	/// <code><![CDATA[
 	/// var s = "one two22 three333 four";
@@ -331,9 +331,6 @@ public unsafe class regexp {
 	/// <br/>• If no match, returns <c>false</c>, and <i>result</i> normally is <c>null</c>. But if a mark is available, <i>result</i> is an object with two valid properties - <see cref="RXMatch.Exists"/> (<c>false</c>) and <see cref="RXMatch.Mark"/>; other properties have undefined values or throw exception.
 	/// </returns>
 	/// <param name="result">Receives match info.</param>
-	/// <remarks>
-	/// This function is similar to <see cref="Regex.Match(string)"/>.
-	/// </remarks>
 	/// <example>
 	/// <code><![CDATA[
 	/// var s = "one two22 three333 four";
@@ -347,7 +344,7 @@ public unsafe class regexp {
 		int start = _GetSpan(s, range, out var span);
 		int rc = _PcreMatch(span, start, matchFlags, rawFlags: false, out var m, needM: true);
 		if (rc >= 0 || m.mark != null) {
-			result = new RXMatch(this, s, rc, in m);
+			result = new(this, s, rc, in m);
 		}
 		return rc >= 0;
 	}
@@ -427,6 +424,7 @@ public unsafe class regexp {
 	/// Gets whole match or some group, as <see cref="StartEnd"/>.
 	/// </summary>
 	/// <inheritdoc cref="Match(string, int, out RXGroup, Range?, RXMatchFlags)"/>
+	[EditorBrowsable(EditorBrowsableState.Never), ObsoleteInDebug] //use MatchV
 	public bool Match(RStr s, int group, out StartEnd result, Range? range = null, RXMatchFlags matchFlags = 0) {
 		int start = _GetSpan(ref s, range);
 		int rc = _PcreMatch(s, start, matchFlags, rawFlags: false, out var m, needM: true, group);
@@ -447,6 +445,7 @@ public unsafe class regexp {
 	/// <exception cref="AuException">The PCRE API function <c>pcre2_match</c> failed. Unlikely.</exception>
 	/// <exception cref="ArgumentException"><i>result</i> array too short.</exception>
 	/// <inheritdoc cref="Match(string, out RXMatch, Range?, RXMatchFlags)" path="/param"/>
+	[EditorBrowsable(EditorBrowsableState.Never), ObsoleteInDebug] //use MatchV
 	public bool Match(RStr s, Span<StartEnd> result, Range? range = null, RXMatchFlags matchFlags = 0) {
 		int start = _GetSpan(ref s, range);
 		int rc = _PcreMatch(s, start, matchFlags, rawFlags: false, out var m, needM: true);
@@ -457,22 +456,35 @@ public unsafe class regexp {
 		return rc >= 0;
 	}
 	
-	///// <inheritdoc cref="Match(string, out RXMatch, Range?, RXMatchFlags)"/>
-	///// <param name="result">Receives match info. Its "get string value" functions cannot be used.</param>
-	//public bool Match(RStr s, out RXMatch result, Range? range = null, RXMatchFlags matchFlags = 0) {
-	//	result = null;
-	//	int start = _GetSpan(ref s, range);
-	//	int rc = _PcreMatch(s, start, matchFlags, rawFlags: false, out var m, needM: true);
-	//	if (rc >= 0 || m.mark != null) {
-	//		result = new RXMatch(this, null, rc, in m);
-	//	}
-	//	return rc >= 0;
-	//}
+	/// <summary>
+	/// Returns <c>true</c> if string <i>s</i> matches this regular expression.
+	/// Gets match info as <see cref="RXValueMatch"/>.
+	/// </summary>
+	/// <returns>
+	/// <br/>• If full match, returns <c>true</c>, and <i>result</i> contains the match and all groups that exist in the regular expressions.
+	/// <br/>• If partial match, returns <c>true</c>, and <i>result</i> contains the match without groups. Partial match is possible if used a <c>PARTIAL_</c> flag.
+	/// <br/>• If no match, returns <c>false</c>, and <i>result</i> is <c>default</c> or has only <see cref="RXValueMatch.Mark"/> set.
+	/// </returns>
+	/// <param name="result">Receives match info.</param>
+	/// <remarks>
+	/// This method differs from <see cref="Match(string, out RXMatch, Range?, RXMatchFlags)"/> only by the input and output types. It allocates no heap memory for results.
+	/// </remarks>
+	/// <inheritdoc cref="IsMatch"/>
+	public bool MatchV(RStr s, out RXValueMatch result, Range? range = null, RXMatchFlags matchFlags = 0) {
+		int start = _GetSpan(ref s, range);
+		int rc = _PcreMatch(s, start, matchFlags, rawFlags: false, out var m, needM: true);
+#pragma warning disable CS9091 //This returns local by reference but it is not a ref local
+		result = (rc >= 0 || m.mark != null) ? new(this, s, rc, in m) : default;
+#pragma warning restore CS9091 //This returns local by reference but it is not a ref local
+		return rc >= 0;
+	}
+	
+	#region FindAll
 	
 	//Used by FindAllX and ReplaceAllX to easily find matches in loop.
 	struct _MatchEnum {
-		regexp _rx;
-		string _subject;
+		readonly regexp _rx;
+		readonly string _subject;
 		Cpp.RegexMatch _m;
 		RXMatchFlags _matchFlags;
 		int _group, _from, _to, _maxCount, _rc;
@@ -522,19 +534,86 @@ public unsafe class regexp {
 			}
 		}
 		
-		public RXMatch Match => new RXMatch(_rx, _subject, _rc, in _m);
+		public RXMatch Match => new(_rx, _subject, _rc, in _m);
 		
 		public StartEnd GroupR => _m.vec[_group];
 		
 		public RXGroup GroupG => new(_subject, GroupR);
 		
 		public string GroupS { get { var r = GroupR; return r.start < 0 ? null : _subject[r.start..r.end]; } }
+		
+#pragma warning disable CS9084 //Struct member returns 'this' or other instance members by reference
+		public RXValueMatch MatchV => new(_rx, _subject, _rc, in _m);
+#pragma warning restore CS9084 //Struct member returns 'this' or other instance members by reference
+	}
+	
+	///
+	public ref struct MatchEnumerator {
+		readonly regexp _rx;
+		readonly RStr _subject;
+		Cpp.RegexMatch _m;
+		RXMatchFlags _matchFlags;
+		int _from, _rc;
+		
+		//Throws if s is null or if invalid start/end or used 'partial' flags.
+		internal MatchEnumerator(regexp rx, RStr s, Range? range, RXMatchFlags matchFlags) {
+			Not_.Null(s);
+			(_from, int to) = range.GetStartEnd(s.Length);
+			_subject = s[..to];
+			_rx = rx;
+			_matchFlags = rx._GetMatchFlags(matchFlags, throwIfPartial: true);
+		}
+		
+		//Calls Cpp_RegexMatch, remembers its results.
+		//Returns false if it returns -1. Throws if it returns < -1. Throws if invalid group.
+		///
+		public bool MoveNext() {
+			_rc = _rx._PcreMatch(_subject, _from, _matchFlags, rawFlags: true, out _m, needM: true);
+			if (_rc < 0) return false;
+			_SetNextFrom();
+			_matchFlags |= RXMatchFlags.NO_UTF_CHECK;
+			return true;
+		}
+		
+		void _SetNextFrom() {
+			var p = _m.vec[0]; //x=start, y=end
+			_from = p.end;
+			//empty match?
+			if (_from <= p.start) {
+				if (_from < p.start) throw new ArgumentException(@"This function does not support (?=...\K).");
+				if (++_from < _subject.Length) {
+					var c = _subject[_from];
+					if (c == '\n') { //skip \n if inside \r\n
+						if (_subject[_from - 1] == '\r') _from++;
+					} else if ((c & 0xfc00) == 0xdc00) { //skip the second part of surrogate pair
+						if (0 != (_rx._InfoAllOptions & RXFlags.UTF)) _from++;
+					}
+				}
+			}
+		}
+		
+#pragma warning disable CS9084 //Struct member returns 'this' or other instance members by reference
+		///
+		public RXValueMatch Current => new(_rx, _subject, _rc, in _m);
+#pragma warning restore CS9084 //Struct member returns 'this' or other instance members by reference
+		
+		///
+		public MatchEnumerator GetEnumerator() => this;
+	}
+	
+	/// <remarks>
+	/// This method differs from <see cref="FindAll(string, Range?, RXMatchFlags)"/> only by the input and output types.
+	/// Allocates no heap memory for results.
+	/// </remarks>
+	/// <inheritdoc cref="FindAll(string, Range?, RXMatchFlags)"/>
+	public MatchEnumerator FindAllV(RStr s, Range? range = null, RXMatchFlags matchFlags = 0) {
+		return new MatchEnumerator(this, s, range, matchFlags);
 	}
 	
 	/// <summary>
 	/// Finds all match instances of the regular expression.
 	/// </summary>
-	/// <returns>A lazy <c>IEnumerable&lt;RXMatch&gt;</c> that can be used with <c>foreach</c>.</returns>
+	/// <returns>A lazy enumerable that can be used with <c>foreach</c>.</returns>
 	/// <param name="s">Subject string. Cannot be <c>null</c>.</param>
 	/// <exception cref="ArgumentNullException"><i>s</i> is <c>null</c>.</exception>
 	/// <exception cref="ArgumentOutOfRangeException">Invalid <i>range</i>.</exception>
@@ -543,9 +622,6 @@ public unsafe class regexp {
 	/// <br/>• The regular expression contains <c>(?=...\K)</c>.
 	/// </exception>
 	/// <exception cref="AuException">The PCRE API function <c>pcre2_match</c> failed. Unlikely.</exception>
-	/// <remarks>
-	/// This function is similar to <see cref="Regex.Matches(string)"/>.
-	/// </remarks>
 	/// <example>
 	/// <code><![CDATA[
 	/// var s = "one two22 three333 four";
@@ -655,52 +731,56 @@ public unsafe class regexp {
 		return result.Length != 0;
 	}
 	
-	//TODO: add a FindAll method like Regex.EnumerateMatches but with submatches.
-	/*
-	public IEnumerable<RXMatchInfo> FindAll(string s, Span<StartEnd> groups, Range? range = null, RXMatchFlags matchFlags = 0) {
-		
-	}
-
-	*/
+	#endregion
 	
-	int _Replace(string s, out string result, string repl, Func<RXMatch, string> replFunc, int maxCount, Range? range, RXMatchFlags matchFlags) {
-		StringBuilder b = null;
-		StringBuilder_ bCache = default;
-		int prevEnd = 0;
-		int replType = 0; //0 empty, 1 simple, 2 with $, 3 callback
-		
-		var e = new _MatchEnum(this, s, 0, range, matchFlags, maxCount);
-		while (e.Next()) {
-			//init variables
-			if (b == null) {
-				bCache = new StringBuilder_(out b, s.Length + 100);
-				if (replFunc != null) replType = 3; else if (!repl.NE()) replType = repl.IndexOf('$') < 0 ? 1 : 2;
-			}
-			//append s part before this match
-			var p = e.GroupR; //x=start, y=end
-			int nBefore = p.start - prevEnd;
-			if (nBefore != 0) b.Append(s, prevEnd, nBefore);
-			prevEnd = p.end;
-			//append replacement
-			string re = null;
-			if (replType >= 2) {
-				var m = e.Match; //FUTURE: optimization: if no callback, use single instance and set fields.
-				if (replFunc != null) re = replFunc(m);
-				else ExpandReplacement_(m, repl, b);
-			} else re = repl;
-			if (!re.NE()) b.Append(re);
-		}
-		
-		//append s part after last match
-		if (e.foundCount != 0) {
-			int nAfter = s.Length - prevEnd;
-			if (nAfter > 0) b.Append(s, prevEnd, nAfter);
-			result = b.ToString();
-			bCache.Dispose();
-		} else result = s;
-		
-		return e.foundCount;
+	#region Replace
+	
+	#region obsolete Replace overloads
+	
+	//Why these old overloads are obsolete/hidden:
+	//- Changed the type and name of the count parameter. Could remove the first 2 overloads, but the changed parameter name would break caller code that uses the old parameter name.
+	//- The old overloads with callback can produce too much garbage.
+	
+	/// <example></example>
+	/// <inheritdoc cref="Replace(string, string, RXCount, Range?, RXMatchFlags)"/>
+	[ObsoleteInDebug, EditorBrowsable(EditorBrowsableState.Never)]
+	[OverloadResolutionPriority(-1)]
+	public string Replace(string s, string repl = null, int maxCount = -1, Range? range = null, RXMatchFlags matchFlags = 0) {
+		_Replace(s, out var R, repl, null, null, maxCount, range, matchFlags);
+		return R;
 	}
+	
+	/// <example></example>
+	/// <inheritdoc cref="Replace(string, string, out string, RXCount, Range?, RXMatchFlags)"/>
+	[ObsoleteInDebug, EditorBrowsable(EditorBrowsableState.Never)]
+	[OverloadResolutionPriority(-1)]
+	public int Replace(string s, string repl, out string result, int maxCount = -1, Range? range = null, RXMatchFlags matchFlags = 0) {
+		return _Replace(s, out result, repl, null, null, maxCount, range, matchFlags);
+	}
+	
+	/// <param name="replFunc">
+	/// Callback function, eg lambda. Called for each found match. Returns the replacement.
+	/// </param>
+	/// <remarks>
+	/// Note: allocates much memory for all <c>RXMatch</c> instances, and it makes slower too. Consider using <see cref="Replace(string, RXReplacer, RXCount, Range?, RXMatchFlags)"/> instead.
+	/// </remarks>
+	/// <example></example>
+	/// <inheritdoc cref="Replace(string, RXReplacer, RXCount, Range?, RXMatchFlags)"/>
+	//[ObsoleteInDebug] //no. Commonly used. Easier to use than the new overload with RXReplacer. In most cases users don't care about performance. My scripts use it a lot, but in new scripts prefer the new overload.
+	public string Replace(string s, Func<RXMatch, string> replFunc, int maxCount = -1, Range? range = null, RXMatchFlags matchFlags = 0) {
+		_Replace(s, out var R, null, replFunc, null, maxCount, range, matchFlags);
+		return R;
+	}
+	
+	/// <returns>The number of replacements made.</returns>
+	/// <param name="result">The result string. Can be the same variable as the subject string.</param>
+	/// <inheritdoc cref="Replace(string, Func{RXMatch, string}, int, Range?, RXMatchFlags)"/>
+	[ObsoleteInDebug, EditorBrowsable(EditorBrowsableState.Never)] //rarely used
+	public int Replace(string s, Func<RXMatch, string> replFunc, out string result, int maxCount = -1, Range? range = null, RXMatchFlags matchFlags = 0) {
+		return _Replace(s, out result, null, replFunc, null, maxCount, range, matchFlags);
+	}
+	
+	#endregion
 	
 	/// <summary>
 	/// Finds and replaces all match instances of the regular expression.
@@ -708,22 +788,27 @@ public unsafe class regexp {
 	/// <returns>The result string.</returns>
 	/// <param name="s">Subject string. Cannot be <c>null</c>.</param>
 	/// <param name="repl">
-	/// Replacement pattern.
-	/// Can consist of any combination of literal text and substitutions like <c>$1</c>.
-	/// Supports .NET regular expression substitution syntax. See <see cref="Regex.Replace(string, string, int)"/>. Also: replaces <c>$*</c> with the name of the last encountered mark; replaces <c>${+func}</c> etc with the return value of a function registered with <see cref="addReplaceFunc"/>.
+	/// Replacement text, or pattern with substitutions like <c>$1</c>, or <c>""</c>.
+	/// Supports .NET regular expression substitution syntax. See <see cref="Regex.Replace(string, string, int)"/>.
+	/// Also:
+	/// <br/>• <c>$*</c> - the name of the last encountered mark.
+	/// <br/>• <c>${+func}</c> etc - a function registered with <see cref="regexp.addReplaceFunc"/>.
 	/// </param>
-	/// <param name="maxCount">Maximal count of replacements to make. If -1 (default), replaces all.</param>
-	/// <exception cref="ArgumentNullException"><i>s</i> is <c>null</c>.</exception>
+	/// <param name="count">
+	/// Can be:
+	/// <br/>• <c>default</c> - replace all.
+	/// <br/>• an <c>int</c> number - maximal count of replacements to make. If -1, replaces all.
+	/// <br/>• a <see cref="RXCount"/> - minimal and/or maximal count of replacements to make. A single variable can be used multiple times and in multiple places; it's thread-safe.
+	/// </param>
+	/// <exception cref="ArgumentNullException"></exception>
 	/// <exception cref="ArgumentOutOfRangeException">Invalid <i>range</i>.</exception>
 	/// <exception cref="ArgumentException">
 	/// - Invalid <c>$replacement</c>.
 	/// - Used a <c>PARTIAL_</c> flag.
 	/// - The regular expression contains <c>(?=...\K)</c>.
 	/// </exception>
+	/// <exception cref="NotFoundException">The <i>count</i> parameter is a <see cref="RXCount"/> with a non-zero minimal count, and found less than that.</exception>
 	/// <exception cref="AuException">The PCRE API function <c>pcre2_match</c> failed. Unlikely.</exception>
-	/// <remarks>
-	/// This function is similar to <see cref="Regex.Replace(string, string, int)"/>.
-	/// </remarks>
 	/// <example>
 	/// <code><![CDATA[
 	/// var s = "one two22 three333 four";
@@ -734,213 +819,125 @@ public unsafe class regexp {
 	/// </example>
 	/// <inheritdoc cref="IsMatch" path="/param"/>
 	public string Replace(string s,
-		[ParamString(PSFormat.RegexpReplacement)] string repl = null,
-		int maxCount = -1, Range? range = null, RXMatchFlags matchFlags = 0) {
-		_Replace(s, out var R, repl, null, maxCount, range, matchFlags);
+		[ParamString(PSFormat.RegexpReplacement)] string repl,
+		RXCount count = default, Range? range = null, RXMatchFlags matchFlags = 0) {
+		_Replace(s, out var R, repl, null, null, count, range, matchFlags);
 		return R;
 	}
 	
-	/// <returns>The number of replacements made. Returns the result string through an out parameter.</returns>
+	/// <returns>The number of replacements made.</returns>
 	/// <param name="result">The result string. Can be the same variable as the subject string.</param>
 	/// <example>
 	/// <code><![CDATA[
 	/// var s = "one two22 three333 four";
 	/// var x = new regexp(@"\b(\w+?)(\d+)\b");
-	/// if(0 == x.Replace(s, "'$2$1'", out s)) print.it("not found");
+	/// if (0 == x.Replace(s, "'$2$1'", out s)) print.it("not found");
 	/// else print.it(s);
 	/// ]]></code>
 	/// </example>
-	/// <inheritdoc cref="Replace(string, string, int, Range?, RXMatchFlags)"/>
+	/// <inheritdoc cref="Replace(string, string, RXCount, Range?, RXMatchFlags)"/>
 	public int Replace(string s,
 		[ParamString(PSFormat.RegexpReplacement)] string repl,
-		out string result, int maxCount = -1, Range? range = null, RXMatchFlags matchFlags = 0) {
-		return _Replace(s, out result, repl, null, maxCount, range, matchFlags);
+		out string result, RXCount count = default, Range? range = null, RXMatchFlags matchFlags = 0) {
+		return _Replace(s, out result, repl, null, null, count, range, matchFlags);
 	}
 	
 	/// <summary>
 	/// Finds and replaces all match instances of the regular expression. Uses a callback function.
 	/// </summary>
 	/// <param name="replFunc">
-	/// Callback function's delegate, eg lambda. Called for each found match. Returns the replacement.
-	/// In the callback function you can use <see cref="RXMatch.ExpandReplacement"/>.
+	/// Callback function, eg lambda. Called for each found match. Appends the replacement.
+	/// In the callback function you can use <see cref="RXValueMatch.ExpandReplacement"/>.
 	/// </param>
-	/// <remarks>
-	/// This function is similar to <see cref="Regex.Replace(string, MatchEvaluator, int)"/>.
-	/// </remarks>
 	/// <example>
 	/// <code><![CDATA[
 	/// var s = "one two22 three333 four";
 	/// var x = new regexp(@"\b(\w+?)(\d+)\b");
-	/// s = x.Replace(s, o => o.Value.Upper());
+	/// s = x.Replace(s, (in m, b) => b.Append(m.Value(0).Upper()));
 	/// print.it(s);
 	/// ]]></code>
 	/// </example>
-	/// <inheritdoc cref="Replace(string, string, int, Range?, RXMatchFlags)"/>
-	public string Replace(string s, Func<RXMatch, string> replFunc, int maxCount = -1, Range? range = null, RXMatchFlags matchFlags = 0) {
-		_Replace(s, out var R, null, replFunc, maxCount, range, matchFlags);
+	/// <inheritdoc cref="Replace(string, string, RXCount, Range?, RXMatchFlags)"/>
+	public string Replace(string s, RXReplacer replFunc, RXCount count = default, Range? range = null, RXMatchFlags matchFlags = 0) {
+		_Replace(s, out var R, null, null, replFunc, count, range, matchFlags);
 		return R;
 	}
 	
-	/// <summary>
-	/// Finds and replaces all match instances of the regular expression. Uses a callback function.
-	/// </summary>
-	/// <param name="replFunc">
-	/// Callback function's delegate, eg lambda. Called for each found match. Returns the replacement.
-	/// In the callback function you can use <see cref="RXMatch.ExpandReplacement"/>.
-	/// </param>
-	/// <remarks>
-	/// This function is similar to <see cref="Regex.Replace(string, MatchEvaluator, int)"/>.
-	/// </remarks>
-	/// <example>
-	/// <code><![CDATA[
-	/// var s = "one two22 three333 four";
-	/// var x = new regexp(@"\b(\w+?)(\d+)\b");
-	/// if(0 == x.Replace(s, o => o.Value.Upper(), out s)) print.it("not found");
-	/// else print.it(s);
-	/// ]]></code>
-	/// </example>
-	/// <inheritdoc cref="Replace(string, string, out string, int, Range?, RXMatchFlags)"/>
-	public int Replace(string s, Func<RXMatch, string> replFunc, out string result, int maxCount = -1, Range? range = null, RXMatchFlags matchFlags = 0) {
-		return _Replace(s, out result, null, replFunc, maxCount, range, matchFlags);
-	}
-	
-	/// <summary>
-	/// Used by <c>_ReplaceAll</c> and <c>RXMatch.ExpandReplacement</c>.
-	/// Fully supports .NET regular expression substitution syntax. Also: replaces <c>$*</c> with the name of the last encountered mark; replaces <c>${+func}</c> etc with the return value of a function registered with <see cref="addReplaceFunc"/>.
-	/// </summary>
-	[MethodImpl(MethodImplOptions.AggressiveOptimization)]
-	internal static void ExpandReplacement_(RXMatch m, string repl, StringBuilder b) {
-		fixed (char* s0fixed = repl) {
-			char* s0 = s0fixed, s = s0, eos = s + repl.Length, e = s; //e is the end of s part added to b
-			while (s < eos) {
-				if (*s == '$') {
-					if (s > e) { b.Append(e, (int)(s - e)); e = s; }
-					
-					char ch = *++s;
-					
-					if (ch == '$') { //escaped $
-						e = s++;
-						continue;
-					}
-					
-					char* s1e = s; //for errors only
-					int group = -1;
-					if (ch == '{') { //${name} or ${number}
-						char* t = ++s; while (t < eos && *t != '}') t++;
-						if (t == eos) break;
-						ch = *s;
-						if (ch == '+') { //${+userFunc} or ${+userFunc(group)} or ${+userFunc(group, param)}
-							s++;
-							string funcName = null, funcParam = null; int groupNumber = 0;
-							if (t[-1] == ')') {
-								t--;
-								var sArgs = s; while (sArgs < t && *sArgs != '(') sArgs++;
-								if (sArgs < t) {
-									funcName = new(s, 0, (int)(sArgs - s));
-									var sParam = ++sArgs; while (sParam < t && *sParam != ',') sParam++;
-									groupNumber = _GetGroup(sArgs, sParam);
-									if (groupNumber >= m.GroupCountPlusOne) funcName = null;
-									else if (sParam < t) {
-										if (*++sParam == ' ') sParam++;
-										funcParam = new(sParam, 0, (int)(t - sParam));
-									}
-								}
-								t++;
-							} else {
-								funcName = new string(s, 0, (int)(t - s));
-							}
-							if (funcName == null || !s_userReplFuncs.TryGetValue(funcName, out var replFunc)) group = int.MaxValue;
-							else b.Append(replFunc(m, groupNumber, funcParam));
-						} else group = _GetGroup(s, t);
-						
-						int _GetGroup(char* start, char* end) {
-							if (*start >= '0' && *start <= '9') { //${number}. info: group name cannot start with a digit, then PCRE returns error.
-								int i = repl.ToInt((int)(start - s0), out int numEnd, STIFlags.NoHex);
-								if (s0 + numEnd == end && i >= 0) return i;
-							} else { //${name}
-								int i = m.GroupNumberFromName_(start, (int)(end - start), out _); //speed: 40-100 ns
-								if (i >= 0) return i;
-							}
-							return int.MaxValue;
-						}
-						
-						s = t + 1;
-					} else if (ch >= '0' && ch <= '9') { //$number
-						group = repl.ToInt((int)(s - s0), out int numEnd, STIFlags.NoHex);
-						if (numEnd == 0 || group < 0) group = int.MaxValue;
-						s = s0 + numEnd;
-					} else {
-						s++;
-						if (ch == '`') { //part before match
-							int i = m.Start;
-							if (i > 0) b.Append(m.Subject, 0, i);
-						} else if (ch == '\'') { //part after match
-							var subject = m.Subject;
-							int i = m.End, len = subject.Length - i;
-							if (len > 0) b.Append(subject, i, len);
-						} else if (ch == '&') { //whole match
-							group = 0;
-						} else if (ch == '+') { //last group
-							group = m.GroupCountPlusOne - 1;
-						} else if (ch == '_') { //subject
-							b.Append(m.Subject);
-						} else if (ch == '*') { //last mark
-							b.Append(m.Mark);
-						} else group = int.MaxValue;
-					}
-					
-					if (group >= 0) {
-						//if $invalid, throw exception. Would be harmful to ignore when replacing in multiple files.
-						if (group >= m.GroupCountPlusOne) throw new ArgumentException($"Invalid regex replacement: {new string(--s1e, 0, (int)(s - s1e))}");
-						
-						var g = m[group];
-						if (g.Length > 0) b.Append(g.Subject_, g.Start, g.Length);
-					}
-					
-					e = s;
-				} else s++;
+	int _Replace(string s, out string result, string repl, Func<RXMatch, string> replFunc, RXReplacer replFuncV, RXCount count, Range? range, RXMatchFlags matchFlags) {
+		StringBuilder b = null;
+		StringBuilder_ bCache = default;
+		int prevEnd = 0;
+		int replType = 1; //0 empty, 1 simple, 2 with $, 3 callback, 4 callbackV
+		
+		var e = new _MatchEnum(this, s, 0, range, matchFlags, count.Max);
+		while (e.Next()) {
+			//init variables
+			if (b == null) {
+				bCache = new StringBuilder_(out b, s.Length + s.Length / 16 + 100);
+				if (replFunc != null) replType = 3;
+				else if (replFuncV != null) replType = 4;
+				else if (repl.NE()) replType = 0;
+				else if (repl.Contains('$')) replType = 2;
 			}
-			
-			int tail = (int)(eos - e);
-			if (tail > 0) b.Append(e, tail);
+			//append s part before this match
+			var p = e.GroupR; //x=start, y=end
+			int nBefore = p.start - prevEnd;
+			if (nBefore != 0) b.Append(s, prevEnd, nBefore);
+			prevEnd = p.end;
+			//append replacement
+			switch (replType) {
+			case 1: b.Append(repl); break;
+			case 2: e.MatchV.ExpandReplacement_(repl, b); break;
+			case 3: b.Append(replFunc(e.Match)); break;
+			case 4: replFuncV(e.MatchV, b); break;
+			}
 		}
+		
+		//append s part after last match
+		if (e.foundCount != 0) {
+			int nAfter = s.Length - prevEnd;
+			if (nAfter > 0) b.Append(s, prevEnd, nAfter);
+			result = b.ToString();
+			bCache.Dispose();
+		} else result = s;
+		
+		if (e.foundCount < count.Min) throw new NotFoundException(e.foundCount == 0 ? "0 matches." : $"Less than {count.Min} matches.");
+		
+		return e.foundCount;
 	}
 	
 	/// <summary>
 	/// Adds or replaces a function that is called when a regular expression replacement string contains <c>${+name}</c> or <c>${+name(g)}</c> or <c>${+name(g, v)}</c>, where <i>g</i> is group number or name and <i>v</i> is any string.
 	/// </summary>
 	/// <param name="name">A string used to identify the function. Can contain any characters except <c>'}'</c>, <c>'('</c> and <c>')'</c>.</param>
-	/// <param name="replFunc">
-	/// Callback function. Called for each found match. Returns the replacement.
-	/// Parameters:
-	/// <br/>• current match.
-	/// <br/>• group number <i>g</i>, if replacement is like <c>${+name(g)}</c> or <c>${+name(g, v)}</c>; else 0.
-	/// <br/>• string <i>v</i>, if replacement is like <c>${+name(g, v)}</c>; else <c>null</c>.
-	/// 
-	/// <para>
-	/// In the callback function you can use <see cref="RXMatch.ExpandReplacement"/>.
-	/// </para>
-	/// </param>
+	/// <param name="replFunc">Callback function. Called for each found match. Appends the replacement.</param>
 	/// <remarks>
 	/// Useful when there is no way to use <see cref="Replace"/> overloads with a <i>replFunc</i> parameter. For example in Find/Replace UI.
 	/// </remarks>
 	/// <example>
 	/// Create new script in editor and add this code. In <b>Properties</b> set role <c>editorExtension</c>. Run.
-	/// Then in the <b>Find</b> panel in the replacement field you can use <c>${+Lower}</c>, <c>${+Lower(1)}</c>, <c>${+Lower(2)}</c> etc.
+	/// Then in the <b>Find</b> panel in the replacement field you can use <c>${+Upper}</c>, <c>${+Upper(1)}</c>, <c>${+Upper(2)}</c> etc.
 	/// <code><![CDATA[
-	/// regexp.addReplaceFunc("Lower", (m, g, v) => m[g].Value.Lower()); //make lowercase
+	/// regexp.addReplaceFunc("Upper", (in m, g, v, b) => b.Append(m[g].Value.Upper())); //make uppercase
 	/// ]]></code>
-	/// Another example. Replacement could be like <c>${+mul(1, 10)}</c>.
+	/// Another example. Replacement pattern could be like <c>${+mul(0, 10)}</c>.
 	/// <code><![CDATA[
-	/// regexp.addReplaceFunc("mul", (m, g, v) => (m[g].Value.ToInt() * v.ToInt()).ToString()); //multiply by v
+	/// regexp.addReplaceFunc("mul", (in m, g, v, b) => b.Append((long.Parse(m[g].Chars) * long.Parse(v)).ToString())); //multiply by v
 	/// ]]></code>
 	/// </example>
-	public static void addReplaceFunc(string name, Func<RXMatch, int, string, string> replFunc) {
+	public static void addReplaceFunc(string name, RXReplaceFunc replFunc) {
+		if (name.AsSpan().ContainsAny('(', ')', '}')) throw new ArgumentException("Contains ( ) or }");
 		s_userReplFuncs[name] = replFunc;
 	}
-	static ConcurrentDictionary<string, Func<RXMatch, int, string, string>> s_userReplFuncs = new();
+	
+	static ConcurrentDictionary<string, RXReplaceFunc> s_userReplFuncs = new();
+	static ConcurrentDictionary<string, RXReplaceFunc>.AlternateLookup<RStr> s_userReplFuncsLookup = s_userReplFuncs.GetAlternateLookup<RStr>();
+	
+	internal static bool GetReplaceFunc_(RStr name, out RXReplaceFunc f) => s_userReplFuncsLookup.TryGetValue(name, out f);
 	
 	//rejected: use pcre2_substitute. Not useful because: we cannot implement RXMatch.ExpandReplacement with it; we have addReplaceFunc.
+	
+	#endregion
 	
 	/// <summary>
 	/// Returns an array of substrings that in the subject string are delimited by regular expression matches.
@@ -956,8 +953,6 @@ public unsafe class regexp {
 	/// <exception cref="AuException">The PCRE API function <c>pcre2_match</c> failed. Unlikely.</exception>
 	/// <remarks>
 	/// Element 0 of the returned array is <i>s</i> substring until the first match of the regular expression, element 1 is substring between the first and second match, and so on. If no matches, the array contains single element and it is <i>s</i>.
-	/// 
-	/// This function is similar to <see cref="Regex.Split(string, int)"/>.
 	/// </remarks>
 	/// <example>
 	/// <code><![CDATA[
@@ -1038,16 +1033,6 @@ public unsafe class regexp {
 	//	yield return new RXGroup(s, 0, s.Length);
 	//}
 	
-	//Calls pcre2_pattern_info(ALLOPTIONS), which returns flags passed to the ctor and possibly modified by (*OPTION) and possibly added UTF if contains non-ASCII characters.
-	//Actually RXFlags is long, where the high 32 bits is extended options. This func gets only the main options (the low 32 bits).
-	RXFlags _InfoAllOptions {
-		get {
-			RXFlags R;
-			Cpp.pcre2_pattern_info(_CodeHR, Cpp.PCRE2_INFO_.ALLOPTIONS, &R);
-			return R;
-		}
-	}
-	
 	/// <summary>
 	/// Encloses string in <c>\Q \E</c> if it contains metacharacters <c>\^$.[|()?*+{</c> or if <i>always</i> == <c>true</c>.
 	/// </summary>
@@ -1062,7 +1047,7 @@ public unsafe class regexp {
 		if (always) goto g1;
 		for (int i = 0; i < s.Length; i++) {
 			char c = s[i];
-			if ((c >= '(' && c <= '+') || c == '\\' || c == '.' || c == '?' || c == '{' || c == '[' || c == '|' || c == '$' || c == '^') goto g1;
+			if ((c is >= '(' and <= '+') || c == '\\' || c == '.' || c == '?' || c == '{' || c == '[' || c == '|' || c == '$' || c == '^') goto g1;
 			//this is slower
 			//if(c < 128) {
 			//	if(c < 64) {
@@ -1075,5 +1060,40 @@ public unsafe class regexp {
 		return s;
 		g1:
 		return @"\Q" + s.Replace(@"\E", @"\E\\E\Q") + @"\E";
+	}
+	
+	/// <summary>
+	/// Can be used with <c>RXMatch</c> (use <i>groups</i>) and <c>RXValueMatch</c> (use <i>vm</i>).
+	/// </summary>
+	internal int GroupNumberFromName_(RStr s, bool noNull, RXGroup[] groups, in RXValueMatch vm, out bool notUnique) {
+		notUnique = false;
+		if (s.Length is > 32 or < 1) return -1;
+		int step; ushort* first, last;
+		if (noNull) {
+			var p = stackalloc char[33];
+			s.CopyTo(new(p, 33)); p[s.Length] = '\0';
+			step = Cpp.pcre2_substring_nametable_scan(CodeHR_, p, &first, &last);
+		} else {
+			fixed (char* p = s) step = Cpp.pcre2_substring_nametable_scan(CodeHR_, p, &first, &last);
+		}
+		if (step <= 0) return -1;
+		int R = 0;
+		notUnique = last > first;
+		for (; first <= last; first += step) {
+			int r = *first;
+			if ((groups != null ? groups[r].Start : vm[r].Start) >= 0) return r; //return the first that is set
+			if (R == 0) R = r; //if none is set, return the first
+		}
+		return R;
+	}
+	
+	//Calls pcre2_pattern_info(ALLOPTIONS), which returns flags passed to the ctor and possibly modified by (*OPTION) and possibly added UTF if contains non-ASCII characters.
+	//Actually RXFlags is long, where the high 32 bits is extended options. This func gets only the main options (the low 32 bits).
+	RXFlags _InfoAllOptions {
+		get {
+			RXFlags R;
+			Cpp.pcre2_pattern_info(CodeHR_, Cpp.PCRE2_INFO_.ALLOPTIONS, &R);
+			return R;
+		}
 	}
 }

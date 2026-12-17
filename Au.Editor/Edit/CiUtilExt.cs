@@ -394,6 +394,17 @@ static class CiUtilExt {
 	static ConditionalWeakTable<INamespaceSymbol, string> _namespaceNames = new();
 	
 	/// <summary>
+	/// Returns <c>true</c> if <c>App.IsAtHome</c> and <c>IsInSource</c> and in Au assembly and has <c>[EditorBrowsable(Never)]</c>.
+	/// </summary>
+	public static bool IsHiddenButVisibleAtHome(this ISymbol t) {
+		if (!App.IsAtHome) return false;
+		if (!t.IsInSource()) return false;
+		if (t.ContainingAssembly?.Name != "Au") return false;
+		if (t.GetAttributes().FirstOrDefault(o => o.AttributeClass.Name == "EditorBrowsableAttribute") is not { } ad) return false;
+		return ad.ConstructorArguments[0].Value is int i1 && i1 == (int)EditorBrowsableState.Never;
+	}
+	
+	/// <summary>
 	/// Like <b>GetEnclosingNamedType</b>, but <i>pos</i> can be anywhere in the class/struct/interface/enum definition span, not just in { }.
 	/// </summary>
 	public static INamedTypeSymbol GetEnclosingNamedType2(this SemanticModel t, int pos, out SyntaxNode posNode, out BaseTypeDeclarationSyntax declNode) {
@@ -472,7 +483,7 @@ static class CiUtilExt {
 			Glyph.OperatorInternal => ("resources/ci/operator.xaml", "resources/ci/overlayinternal.xaml"),
 			Glyph.OperatorPrivate => ("resources/ci/operator.xaml", "resources/ci/overlayprivate.xaml"),
 			Glyph.OperatorProtected => ("resources/ci/operator.xaml", "resources/ci/overlayprotected.xaml"),
-
+			
 			Glyph.PropertyPublic => ("resources/ci/property.xaml", null),
 			Glyph.PropertyInternal => ("resources/ci/property.xaml", "resources/ci/overlayinternal.xaml"),
 			Glyph.PropertyPrivate => ("resources/ci/property.xaml", "resources/ci/overlayprivate.xaml"),

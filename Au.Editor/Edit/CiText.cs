@@ -333,20 +333,26 @@ class CiText {
 		return x.Result;
 	}
 	
-	public static Section FromSymbols(IEnumerable<ISymbol> symbols, int iSelect, SemanticModel model, int position) {
+	public static Section FromSymbols(IReadOnlyList<ISymbol> symbols, int iSelect, SemanticModel model, int position) {
 		//perf.first();
 		var x = new CiText();
 		x.AppendSymbols(symbols, iSelect, model, position);
 		return x.Result;
 	}
 	
-	public void AppendSymbols(IEnumerable<ISymbol> symbols, int iSelect, SemanticModel model, int position) {
+	public void AppendSymbols(IReadOnlyList<ISymbol> symbols, int iSelect, SemanticModel model, int position) {
 		//perf.first();
 		ISymbol sym = null;
 		int i = -1;
 		foreach (var v in symbols) {
 			if (++i == iSelect) sym = v;
 			StartOverload(i == iSelect, i);
+			
+			if (symbols.Count > 1 && v.IsHiddenButVisibleAtHome()) {
+				Append("[hidden] ");
+				if (i != iSelect) { EndOverload(false); continue; }
+			}
+			
 			var parts = v.ToDisplayParts(s_symbolFullFormat);
 			AppendTaggedParts(parts);
 			if (v.Kind == SymbolKind.Parameter) _AppendComment("parameter");
@@ -645,7 +651,7 @@ class CiText {
 	const SymbolDisplayParameterOptions s_parameterDisplayOptions =
 		SymbolDisplayParameterOptions.IncludeType
 		| SymbolDisplayParameterOptions.IncludeName
-		| SymbolDisplayParameterOptions.IncludeParamsRefOut
+		| SymbolDisplayParameterOptions.IncludeModifiers
 		| SymbolDisplayParameterOptions.IncludeOptionalBrackets
 		| SymbolDisplayParameterOptions.IncludeDefaultValue
 		| SymbolDisplayParameterOptions.IncludeExtensionThis;

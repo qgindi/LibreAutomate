@@ -802,18 +802,12 @@ public partial class toolbar : MTBase {
 				if (!no.Has(TBNoMenu.AutoSize)) m.AddCheck("Auto-size", AutoSize, _ => AutoSize ^= true);
 				if (!no.Has(TBNoMenu.Text)) m.AddCheck("Display text", DisplayText, _ => DisplayText ^= true);
 				if (!no.Has(TBNoMenu.MiscFlags)) {
-					_AddFlag(TBFlags.HideWhenFullScreen);
-					if (_SatPlanetOrThis.IsOwned) _AddFlag(TBFlags.ActivateOwnerWindow);
+					_AddFlag(TBFlags.HideWhenFullScreen, "Hide when full screen");
+					if (_SatPlanetOrThis.IsOwned) _AddFlag(TBFlags.ActivateOwnerWindow, "Activate owner window");
 					
-					void _AddFlag(TBFlags f) {
+					void _AddFlag(TBFlags f, string text) {
 						var tb = _SatPlanetOrThis;
-						m.AddCheck(_EnumToString(f), tb.MiscFlags.Has(f), _ => tb.MiscFlags ^= f);
-					}
-					
-					static string _EnumToString(Enum e) {
-						var s = e.ToString().RxReplace(@"(?<=[^A-Z])[A-Z]", m => " " + m.Value.Lower());
-						//s = s.Replace("Dont", "Don't");
-						return s;
+						m.AddCheck(text, tb.MiscFlags.Has(f), _ => tb.MiscFlags ^= f);
 					}
 				}
 			});

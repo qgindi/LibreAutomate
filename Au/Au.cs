@@ -1,7 +1,7 @@
 /*/
 role classLibrary
 define IDE_LA,AU,NO_GLOBAL,NO_DEFAULT_CHARSET_UNICODE
-noWarnings 419,649
+noWarnings 419
 preBuild ..\@Au.Editor\_prePostBuild.cs
 outputPath %folders.Workspace%\dll
 miscFlags 1

@@ -123,7 +123,7 @@ public static class StringUtil {
 	/// <param name="flags"></param>
 	/// <remarks>
 	/// For example, for string <c>"25text"</c> or <c>"25 text"</c> gets <i>num</i> = <c>25</c>, <i>tail</i> = <c>"text"</c>.
-	/// Everything else is the same as with <see cref="ExtString.ToInt(string, int, out int, STIFlags)"/>.
+	/// Everything else is the same as with <see cref="ExtString.ToInt(RStr, int, out int, STIFlags)"/>.
 	/// </remarks>
 	public static bool ParseIntAndString(string s, out int num, out string tail, int startIndex = 0, STIFlags flags = 0) {
 		num = s.ToInt(startIndex, out int end, flags);

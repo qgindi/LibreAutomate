@@ -12,90 +12,124 @@ using LA;
 /// The script must have this at the start <c>/*/ role editorExtension; r Au.Editor.dll; /*/</c>.
 /// </summary>
 public static class EditorExtension {
-	/// <summary>
-	/// Executes assembly in this thread.
-	/// </summary>
-	/// <param name="asmFile">Full path of assembly file.</param>
-	/// <param name="args">To pass to Main.</param>
-	/// <param name="handleExceptions">Handle/print exceptions.</param>
-	internal static async void Run_(string asmFile, string[] args, bool handleExceptions) {
-		try {
-			//using var p1 = perf.local();
-			
-			_LoadedScriptAssembly lsa = default;
-			var (asm, loaded) = lsa.Find(asmFile);
-			if (asm == null) {
-				var alc = new _AssemblyLoadContext();
-				//p1.Next();
+	internal struct LoaderInvoker_ {
+		/// <summary>
+		/// Loads assembly.
+		/// Handles exceptions; on exception returns false.
+		/// </summary>
+		/// <param name="asmFile">Full path of assembly file.</param>
+		/// <param name="exception">If returns false, receives an exception.</param>
+		public bool Load(string asmFile, out Exception exception) {
+			exception = null;
+			try {
+				//using var p1 = perf.local();
 				
+				_LoadedScriptAssembly lsa = default;
+				var (asm, loaded) = lsa.Find(asmFile);
+				if (asm == null) {
+					var alc = new _AssemblyLoadContext();
+					//p1.Next();
+					
 #if STREAM
-				//Uses LoadFromStream, not LoadFromAssemblyPath.
-				//LoadFromAssemblyPath has this problem: does not reload modified assembly from same file.
-				//	Need a dll file with unique name for each version of same script.
-				//Note: the 'loaded' was intended to make faster in some cases. However cannot use it because of the xor.
-				//tested: step-debugging works. Don't need the overload with pdb parameter.
+					//Uses LoadFromStream, not LoadFromAssemblyPath.
+					//LoadFromAssemblyPath has this problem: does not reload modified assembly from same file.
+					//	Need a dll file with unique name for each version of same script.
+					//Note: the 'loaded' was intended to make faster in some cases. However cannot use it because of the xor.
+					//tested: step-debugging works. Don't need the overload with pdb parameter.
 
-				var b = File.ReadAllBytes(asmFile); //with WD ~7 ms, but ~25 ms without xor. With Avast ~7 ms regardless of xor. Both fast if already scanned.
-				for (int i = 0; i < b.Length; i++) b[i] ^= 1; //prevented AV full dll scan twice. Now fully scans once (WD always scans when loading assembly from stream; Avast when loading from stream or earlier).
-				using var stream = new MemoryStream(b, false);
-				//p1.Next();
-				asm = alc.LoadFromStream(stream); //with WD always 15-25 ms. With Avast it seems always fast.
+					var b = File.ReadAllBytes(asmFile); //with WD ~7 ms, but ~25 ms without xor. With Avast ~7 ms regardless of xor. Both fast if already scanned.
+					for (int i = 0; i < b.Length; i++) b[i] ^= 1; //prevented AV full dll scan twice. Now fully scans once (WD always scans when loading assembly from stream; Avast when loading from stream or earlier).
+					using var stream = new MemoryStream(b, false);
+					//p1.Next();
+					asm = alc.LoadFromStream(stream); //with WD always 15-25 ms. With Avast it seems always fast.
 #else
-				//Uses LoadFromAssemblyPath. If LoadFromStream, no source file/line info in stack traces; also no Assembly.Location, and possibly more problems.
-				//never mind: Creates and loads many dlls when edit-run many times.
-				//tested: .NET unloads dlls, but later than Assembly objects, maybe after 1-2 minutes, randomly.
-				
-				if (loaded) {
-					var s = asmFile.Insert(^4, "'" + perf.mcs.ToString()); //info: compiler will delete all files with "'" on first run after editor restart
+					//Uses LoadFromAssemblyPath. If LoadFromStream, no source file/line info in stack traces; also no Assembly.Location, and possibly more problems.
+					//never mind: Creates and loads many dlls when edit-run many times.
+					//tested: .NET unloads dlls, but later than Assembly objects, maybe after 1-2 minutes, randomly.
+					
+					if (loaded) {
+						var s = asmFile.Insert(^4, "'" + perf.mcs.ToString()); //info: compiler will delete all files with "'" on first run after editor restart
 #if true //copy file
-					unsafe {
-						if (!Api.CopyFileEx(asmFile, s, 0)) throw new AuException(0, "failed to copy assembly file");
-					}
-					//p1.Next('C');
-					//bad: WD makes much slower. Scans 2 times. Avast scans faster, and only when copying.
-					//never mind: compiler should create file with unique name, to avoid copying now. Probably would complicate too much, or even not possible.
-					asm = alc.LoadFromAssemblyPath(s);
+						unsafe {
+							if (!Api.CopyFileEx(asmFile, s, 0)) throw new AuException(0, "failed to copy assembly file");
+						}
+						//p1.Next('C');
+						//bad: WD makes much slower. Scans 2 times. Avast scans faster, and only when copying.
+						//never mind: compiler should create file with unique name, to avoid copying now. Probably would complicate too much, or even not possible.
+						asm = alc.LoadFromAssemblyPath(s);
 #else //rename file. Faster, but unreliable when need to run soon again. Then compiler would not find the file and compile again. Or the new file could be replaced with the old, etc.
-					if (!Api.MoveFileEx(asmFile, s, 0)) throw new AuException(0, "failed to rename assembly file");
-					p1.Next('C'); //WD does not scan when renaming
-					asm = alc.LoadFromAssemblyPath(s);
-					p1.Next('L');
-					//now need to rename or copy back. Else would compile each time.
-					//if (!Api.MoveFileEx(s, asmFile, 0)) throw new AuException(0, "failed to rename assembly file"); //works, but no stack trace
-					Task.Run(() => { Api.CopyFileEx(s, asmFile, null, default, null, 0); }); //make compiler happy next time. Now let AV scan it async.
+						if (!Api.MoveFileEx(asmFile, s, 0)) throw new AuException(0, "failed to rename assembly file");
+						p1.Next('C'); //WD does not scan when renaming
+						asm = alc.LoadFromAssemblyPath(s);
+						p1.Next('L');
+						//now need to rename or copy back. Else would compile each time.
+						//if (!Api.MoveFileEx(s, asmFile, 0)) throw new AuException(0, "failed to rename assembly file"); //works, but no stack trace
+						Task.Run(() => { Api.CopyFileEx(s, asmFile, null, default, null, 0); }); //make compiler happy next time. Now let AV scan it async.
 #endif
-				} else {
-					asm = alc.LoadFromAssemblyPath(asmFile);
-				}
+					} else {
+						asm = alc.LoadFromAssemblyPath(asmFile);
+					}
 #endif
 #if TEST_UNLOAD
-				new _AssemblyDtor(asm);
+					new _AssemblyDtor(asm);
 #endif
-				//p1.Next('L');
+					//p1.Next('L');
+					
+					lsa.Add(asmFile, asm);
+				}
 				
-				lsa.Add(asmFile, asm);
+				_entryPoint = asm.EntryPoint;
+				
+				//support async. Then EntryPoint returns some `void <Main>(string[])` that calls the true entry method and hangs.
+				_isAsync = false;
+				if (_entryPoint.IsSpecialName) {
+					var ep2 = _entryPoint.DeclaringType.GetMethods(BindingFlags.DeclaredOnly | BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Static)
+						.FirstOrDefault(static o => o.ReturnType is var rt
+						&& (rt == typeof(Task) || rt == typeof(Task<int>))
+						&& o.Name is "<Main>$" or "Main"
+						&& o.GetParameters() is { } pa && (pa.Length == 0 || (pa.Length == 1 && pa[0].ParameterType == typeof(string[])))
+						&& o.IsDefined(typeof(System.Runtime.CompilerServices.AsyncStateMachineAttribute)));
+					if (_isAsync = ep2 != null) _entryPoint = ep2;
+				}
 			}
-			
-			var entryPoint = asm.EntryPoint;
-			
-			//support async. Then EntryPoint returns some `void <Main>(string[])` that calls the true entry method and hangs.
-			bool isAsync = false;
-			if (entryPoint.IsSpecialName) {
-				var ep2 = entryPoint.DeclaringType.GetMethods(BindingFlags.DeclaredOnly | BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Static)
-					.FirstOrDefault(static o => o.ReturnType is var rt && (rt == typeof(Task) || rt == typeof(Task<int>)) && o.Name is "<Main>$" or "Main" && o.GetParameters() is { } pa && (pa.Length == 0 || (pa.Length == 1 && pa[0].ParameterType == typeof(string[]))) && o.IsDefined(typeof(System.Runtime.CompilerServices.AsyncStateMachineAttribute)));
-				if (isAsync = ep2 != null) entryPoint = ep2;
+			catch (Exception e1) {
+				exception = e1;
+				return false;
 			}
-			
-			var epParams = entryPoint.GetParameters().Length != 0 ? new object[] { args ?? [] } : null;
-			
-			if (isAsync) {
-				await (Task)entryPoint.Invoke(null, epParams);
-			} else {
-				entryPoint.Invoke(null, epParams);
-			}
+			return true;
 		}
-		catch (Exception e1) when (handleExceptions) {
-			print.it(e1 is TargetInvocationException te ? te.InnerException : e1);
+		
+		MethodInfo _entryPoint;
+		bool _isAsync;
+		
+		public bool IsAsync => _isAsync;
+		
+		/// <summary>
+		/// Invokes the entry point of the loaded assembly.
+		/// If async entry point, awaits without blocking the thread (actually returns immediately).
+		/// Handles and prints exceptions (caller would not be able to handle, because this method is async).
+		/// </summary>
+		/// <param name="args">To pass to the entry point.</param>
+		public async void RunAsync(string[] args) {
+			object[] epParams = _entryPoint.GetParameters().Length != 0 ? new object[] { args ?? [] } : null;
+			
+			try {
+				var r = _entryPoint.Invoke(null, BindingFlags.DoNotWrapExceptions, null, epParams, null);
+				if (_isAsync) await (Task)r;
+			}
+			catch (Exception ex) { print.it(ex); }
+		}
+		
+		/// <summary>
+		/// Invokes the entry point of the loaded assembly.
+		/// Does not support async entry point; see <see cref="IsAsync"/>.
+		/// Does not handle exceptions; exceptions are not wrapped.
+		/// </summary>
+		/// <param name="args">To pass to the entry point.</param>
+		public void RunSync(string[] args) {
+			object[] epParams = _entryPoint.GetParameters().Length != 0 ? new object[] { args ?? [] } : null;
+			
+			var r = _entryPoint.Invoke(null, BindingFlags.DoNotWrapExceptions, null, epParams, null);
 		}
 	}
 	
@@ -105,16 +139,16 @@ public static class EditorExtension {
 	/// </summary>
 	class _AssemblyLoadContext : AssemblyLoadContext {
 		DependencyResolverForMiniProgramAndEditorExtensionScripts_ _depResolver;
-
+		
 		public _AssemblyLoadContext() : base(isCollectible: true) { }
 		
 		protected override Assembly Load(AssemblyName assemblyName) {
 			//print.qm2.write(assemblyName.Name);
-		
+			
 			if (assemblyName.Name is "Au" or "System.Runtime" //stack overflow
 				or "Au.Controls" or "Au.Editor" //LA assemblies
 				) return null;
-		
+			
 			return _depResolver.ResolveManaged(this, assemblyName);
 			
 			//note: don't use the Resolving event. Somehow at first it is raised on default context. Also it's better to intercept assembly loading sooner than later, where possible.
@@ -122,7 +156,7 @@ public static class EditorExtension {
 		
 		protected override nint LoadUnmanagedDll(string unmanagedDllName) {
 			//print.qm2.write(unmanagedDllName);
-		
+			
 			return _depResolver.ResolveUnmanaged(this, unmanagedDllName);
 		}
 	}

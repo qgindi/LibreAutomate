@@ -40,7 +40,12 @@ static class CompileRun {
 		if (r.role == MCRole.editorExtension) {
 			if (debugAttach != null) { print.it("Cannot debug scripts with role editorExtension."); return 0; }
 			
-			EditorExtension.Run_(r.file, args, handleExceptions: true);
+			var ali = new EditorExtension.LoaderInvoker_();
+			if (!ali.Load(r.file, out Exception e1)) {
+				print.it($"Failed to load assembly. {e1}");
+				return 0;
+			}
+			ali.RunAsync(args);
 			return (int)script.RunResult_.editorThread;
 		}
 		
@@ -127,7 +132,7 @@ static class CompileRun {
 				//extract code from /// <example>
 				string example = null;
 				if (f.GetCurrentText(out var s) && s.RxMatch(@"(?m)^\h*/// *<example>\h*\R((\h*/// ?.*\R)+?)^\h*/// *</example>", 1, out RXGroup g)) {
-					if (s.RxMatch(@"(?m)^\h*/// *<code>(<!\[CDATA\[)?\s+((\h*/// ?.*\R)+?)^\h*/// *(?(1)\]\]>)</code>", 2, out g, range: g)) {
+					if (s.RxMatch(@"(?m)^\h*/// *<code>(<!\[CDATA\[)?\s+((\h*/// ?.*\R)+?)^\h*/// *(?(1)\]\]>)</code>", 2, out g, range: g.Range)) {
 						example = g.Value.RxReplace(@"(?m)^\h*/// ?", "");
 					}
 				}

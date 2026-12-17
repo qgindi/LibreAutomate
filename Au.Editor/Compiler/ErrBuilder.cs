@@ -28,9 +28,9 @@ class ErrBuilder {
 		var s = d.ToString();
 		int i = d.Location.IsInSource ? s.Find("): ") + 1 : 0;
 		if (i > 0) {
-			_b.AppendFormat("[{0}]{1}", s[..i], s[i..]);
+			_b.Append($"[{s[..i]}]{s[i..]}");
 		} else {
-			_b.AppendFormat("[{0}]: {1}", fMain.FilePath, s);
+			_b.Append($"[{fMain.FilePath}]: {s}");
 		}
 		
 		//if empty script, error "no Main". Users would not understand why.
@@ -43,7 +43,7 @@ class ErrBuilder {
 	/// </summary>
 	public void AddError(FileNode f, string message) {
 		_StartAdd();
-		_b.AppendFormat("[{0}]: {1}", f.FilePath, message);
+		_b.Append($"[{f.FilePath}]: {message}");
 	}
 	
 	/// <summary>
@@ -84,7 +84,7 @@ class ErrBuilder {
 	}
 	
 	void _Append(string file, int line, int col, string message, params object[] formatArgs) {
-		_b.AppendFormat("[{0}({1},{2})]: ", file, ++line, ++col);
+		_b.Append($"[{file}({++line},{++col})]: ");
 		if ((formatArgs?.Length ?? 0) != 0) _b.AppendFormat(message, formatArgs); else _b.Append(message);
 	}
 	

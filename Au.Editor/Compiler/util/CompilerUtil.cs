@@ -307,27 +307,44 @@ static partial class CompilerUtil {
 			//fbc: replace variables like $(variable)
 			for (int i = 0; i < args.Length; i++)
 				if (args[i].Contains("$(")) {
-					args[i] = (s_rx1 ??= new regexp(@"\$\((\w+)\)")).Replace(args[i], k => k[1].Value switch {
+					s_rx1 ??= new regexp(@"\$\((\w+)\)");
+					args[i] = s_rx1.Replace(args[i], (in k, b) => b.Append(k[1].Chars switch {
 						"outputFile" => outFile,
 						"outputPath" => outPath,
 						"source" => f.ItemPath,
 						"role" => m.Role.ToString(),
 						"optimize" => m.Optimize ? "true" : "false",
 						"bit32" => m.Platform == MCPlatform.x86 ? "true" : "false",
-						_ => throw new ArgumentException("error in meta: unknown variable " + k.Value)
-					});
+						_ => k.Value
+					}));
 				}
 		}
+		
+		string ppb = post ? "postBuild" : "preBuild";
 		
 		bool ok = Compiler.Compile(CCReason.Run, out var r, x.f);
 		if (!ok) return false;
 		if (r.role != MCRole.editorExtension) {
-			Compiler.print.it($"<>Error: cannot run {(post?"post":"pre")}Build script {x.f.SciLink()}. It's role must be editorExtension.");
+			Compiler.print.it($"<>Error: cannot run {ppb} script {x.f.SciLink()}. It's role must be editorExtension.");
+			return false;
+		}
+		
+		var ali = new EditorExtension.LoaderInvoker_();
+		if (!ali.Load(r.file, out Exception e1)) {
+			Compiler.print.it($"Failed to load the {ppb} assembly. {e1}");
+			return false;
+		}
+		if (ali.IsAsync) {
+			Compiler.print.it($"<>Error: cannot run {ppb} script {x.f.SciLink()}. Async scripts not supported.");
 			return false;
 		}
 		
 		PrePostBuild.Info = new(outFile, outPath, f.ItemPath, m.Role.ToString(), m.Optimize, m.Platform.ToString(), !post, publish);
-		try { EditorExtension.Run_(r.file, args, handleExceptions: false); }
+		try { ali.RunSync(args); }
+		catch (Exception e2) {
+			Compiler.print.it($"Exception in the {ppb} script. {e2}");
+			return false;
+		}
 		finally { PrePostBuild.Info = null; }
 		return true;
 	}

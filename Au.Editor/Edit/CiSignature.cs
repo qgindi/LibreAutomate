@@ -259,6 +259,11 @@ class CiSignature {
 				//	print.it("---");
 				//}
 				
+				if (r.Items.Count > 1 && sym.IsHiddenButVisibleAtHome()) {
+					x.Append("[hidden] ");
+					if (i != iSel) { x.EndOverload(false); continue; }
+				}
+				
 				int isTuple = 0; //1 ValueTuple<...>, 2 (...)
 				var nt = sym as INamedTypeSymbol;
 				if (nt != null && nt.IsTupleType) isTuple = nt.IsDefinition ? 1 : 2;

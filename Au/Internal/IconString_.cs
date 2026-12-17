@@ -33,7 +33,7 @@ record struct IconString_ {
 				if (j == i) continue;
 				var c = s[i++];
 				if (c is '#' or '|' || c.IsAsciiAlpha()) color = s[v].ToString();
-				else if (c == '@') size = s[i..].ToInt_();
+				else if (c == '@') size = s[i..].ToInt();
 				else if (c == '%') { //margin
 					int n = 0;
 					var m = s[i..j];
@@ -82,9 +82,8 @@ record struct IconString_ {
 	public static bool Detect(RStr s, out (StartEnd pack, StartEnd name) r) {
 		r = default;
 		if (s.Length < 8 || s[0] != '*' || !s.Contains('.')) return false;
-		Span<StartEnd> a = stackalloc StartEnd[3];
-		if (!s_rxDetect.Match(s, a)) return false;
-		r = (a[1], a[2]);
+		if (!s_rxDetect.MatchV(s, out var m)) return false;
+		r = (m[1].Range, m[2].Range);
 		return true;
 	}
 	static regexp s_rxDetect = new regexp(@"^\*(?:<.+?>\*)?([[:alpha:]]\w+)\.(\w\w+)");

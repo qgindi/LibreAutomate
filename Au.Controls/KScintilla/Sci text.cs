@@ -562,34 +562,15 @@ public unsafe partial class KScintilla {
 	/// Gets annotation text of line.
 	/// Returns "" if the line does not contain annotation or is invalid line index.
 	/// </summary>
-	public string aaaAnnotationText(int line) => AaImages?.AnnotationText_(line) ?? aaaAnnotationText_(line);
-	
-	/// <summary>
-	/// Gets raw annotation text which can contain image info.
-	/// aaaAnnotationText gets text without image info.
-	/// Returns "" if the line does not contain annotation or is invalid line index.
-	/// </summary>
-	public string aaaAnnotationText_(int line) => aaaGetStringGetLength(SCI_ANNOTATIONGETTEXT, line);
+	public string aaaAnnotationGetText(int line) => aaaGetStringGetLength(SCI_ANNOTATIONGETTEXT, line);
 	
 	/// <summary>
 	/// Sets annotation text of line.
 	/// Does nothing if invalid line index.
 	/// If s is null or "", removes annotation.
-	/// Preserves existing image info.
 	/// </summary>
-	public void aaaAnnotationText(int line, string s, bool eol = false) {
-		if (eol) aaaAnnotationText_(line, s, eol);
-		else if (AaImages != null) AaImages.AnnotationText_(line, s);
-		else aaaAnnotationText_(line, s);
-	}
-	
-	/// <summary>
-	/// Sets raw annotation text which can contain image info.
-	/// If s is null or "", removes annotation.
-	/// </summary>
-	internal void aaaAnnotationText_(int line, string s, bool eol = false) {
-		if (s.NE()) s = null;
-		aaaSetString(eol ? SCI_EOLANNOTATIONSETTEXT : SCI_ANNOTATIONSETTEXT, line, s);
+	public void aaaAnnotationSetText(int line, string s, bool eol = false) {
+		aaaSetString(eol ? SCI_EOLANNOTATIONSETTEXT : SCI_ANNOTATIONSETTEXT, line, s.NullIfEmpty_());
 	}
 	
 	/// <summary>
@@ -917,7 +898,7 @@ public unsafe partial class KScintilla {
 	///// </summary>
 	//public struct aaaUndoAction : IDisposable {
 	//	KScintilla _sci;
-		
+	
 	//	/// <summary>
 	//	/// Calls SCI_BEGINUNDOACTION.
 	//	/// </summary>
@@ -926,7 +907,7 @@ public unsafe partial class KScintilla {
 	//		_sci = sci;
 	//		_sci?.aaaBeginUndoAction();
 	//	}
-		
+	
 	//	/// <summary>
 	//	/// Calls SCI_ENDUNDOACTION and clears this variable.
 	//	/// </summary>

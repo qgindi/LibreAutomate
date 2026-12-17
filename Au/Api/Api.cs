@@ -1071,23 +1071,6 @@ static unsafe partial class Api {
 	
 	#endregion
 	
-	#region msvcrt
-	
-	[DllImport("msvcrt.dll", EntryPoint = "_strtoi64", CallingConvention = CallingConvention.Cdecl)]
-	static extern long strtoi64(byte* s, byte** endPtr = null, int radix = 0);
-	
-	internal static int strtoi(byte* s, byte** endPtr = null, int radix = 0) {
-		return (int)strtoi64(s, endPtr, radix);
-	}
-	
-	[DllImport("msvcrt.dll", CallingConvention = CallingConvention.Cdecl)]
-	internal static extern char* _ltoa(int value, byte* s, int radix);
-	
-	[DllImport("msvcrt.dll", CallingConvention = CallingConvention.Cdecl)]
-	internal static extern void* memmove(void* to, void* from, nint n);
-	
-	#endregion
-	
 	#region winmm
 	
 	[DllImport("winmm.dll")]
