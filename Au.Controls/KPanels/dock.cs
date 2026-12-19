@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Controls.Primitives;
+using System.Windows.Media;
 
 namespace Au.Controls;
 
@@ -159,9 +160,20 @@ public partial class KPanels {
 			if (e.Source == sender) {
 				if (_IsTab && e.OriginalSource is not FlexStackPanel) return false; //tab control border
 				target = sender == _splitter ? Parent : this;
-			} else if (e.Source is TabItem ti && ti.Parent == sender) target = _NodeFromTabItem(ti);
-			else return false;
+			} else if (_IsInTabHeader(e, out var ti) && ti.Parent == sender) {
+				target = _NodeFromTabItem(ti);
+			} else {
+				return false;
+			}
 			return true;
+			
+			static bool _IsInTabHeader(RoutedEventArgs e, out TabItem ti) {
+				for (var p = e.Source as DependencyObject; !(p is null or TabControl); p = VisualTreeHelper.GetParent(p)) {
+					if (p is TabItem t) { ti = t; return true; }
+				}
+				ti = null;
+				return false;
+			}
 		}
 		
 		void _UserClosing() {
@@ -339,7 +351,7 @@ public partial class KPanels {
 							r = e.RectInScreen();
 							return true;
 						}
-						catch (Exception) {  }
+						catch (Exception) { }
 					}
 					r = default;
 					return false;

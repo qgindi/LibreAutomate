@@ -34,22 +34,11 @@ using Au.Controls;
 using ToolLand;
 using System.Windows;
 using System.Windows.Controls;
+using static LA.EdIcons;
 
 namespace LA;
 
 static class Menus {
-	const string
-		black = EdIcons.black,
-		blue = EdIcons.blue,
-		green = EdIcons.green,
-		green2 = EdIcons.green2,
-		brown = EdIcons.brown,
-		purple = EdIcons.purple,
-		darkYellow = EdIcons.darkYellow,
-		orange = EdIcons.orange,
-		red = EdIcons.red
-		;
-	
 	[Command(target = "Files")]
 	public static class File {
 		[Command(target = "", image = "*Material.FilePlusOutline" + black)]

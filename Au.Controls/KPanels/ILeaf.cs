@@ -56,10 +56,10 @@ public partial class KPanels {
 		/// <exception cref="InvalidOperationException">Added not with <b>AddSibling</b>.</exception>
 		void Delete();
 		
-		/// <summary>
-		/// Renames this document.
-		/// </summary>
-		void Rename(string name);
+		///// <summary>
+		///// Renames this document.
+		///// </summary>
+		//void Rename(string name);
 		
 		/// <summary>
 		/// Gets parent elements and index.

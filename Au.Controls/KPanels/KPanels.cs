@@ -23,6 +23,7 @@ namespace Au.Controls;
 public partial class KPanels {
 	readonly Dictionary<string, _Node> _dictLeaf = new();
 	readonly Dictionary<string, _Node> _dictUserDoc = new();
+	Dictionary<string, string> _dictIcons;
 	_Node _rootStack;
 	string _xmlFile;
 	bool _loaded;
@@ -35,10 +36,12 @@ public partial class KPanels {
 	/// If starts with '&lt;', loads from XML string instead.
 	/// </param>
 	/// <param name="xmlFileCustomized">XML file containing user-modified layout. It will be created or updated by <see cref="Save"/>. If null, will not save.</param>
-	public void Load(string xmlFileDefault, string xmlFileCustomized) {
+	/// <param name="icons">Map panel name -> icon name. For tab item header icons.</param>
+	public void Load(string xmlFileDefault, string xmlFileCustomized, Dictionary<string, string> icons) {
 		if (_loaded) throw new InvalidOperationException();
 		_loaded = true;
 		_xmlFile = xmlFileCustomized;
+		_dictIcons = icons;
 		
 		//At first try to load xmlFileCustomized. If it does not exist or is invalid, load xmlFileDefault.
 		string xmlFile = xmlFileCustomized; bool useDefaultXML = xmlFileCustomized == null;

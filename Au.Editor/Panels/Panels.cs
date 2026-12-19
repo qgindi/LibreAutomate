@@ -66,8 +66,15 @@ static class Panels {
 		}
 		
 		pm.BorderBrush = SystemColors.ActiveBorderBrush;
-		//pm.Load(folders.ThisAppBS + @"Default\Layout.xml", null);
-		pm.Load(folders.ThisAppBS + @"Default\Layout.xml", customLayoutPath);
+		
+		Dictionary<string, string> icons = new() {
+			{ "Bookmarks", "*BoxIcons.SolidBookmarks #EABB00" },
+			{ "Breakpoints", "*Codicons.ActivateBreakpoints #C74727" },
+			{ "Mouse", "*Lucide.SquareMousePointer #505050" },
+		};
+		
+		//pm.Load(folders.ThisAppBS + @"Default\Layout.xml", null, icons);
+		pm.Load(folders.ThisAppBS + @"Default\Layout.xml", customLayoutPath, icons);
 		
 		int saveCounter = 0;
 		App.Timer1sWhenVisible += () => {

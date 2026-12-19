@@ -64,7 +64,13 @@ public partial class KPanels {
 		
 		void _VerticalTabHeader(double height = -1, bool onMove = false) {
 			var tc = _tab.tc;
-			if (tc.TabStripPlacement is Dock.Top or Dock.Bottom) return;
+			if (tc.TabStripPlacement is Dock.Top or Dock.Bottom) {
+				foreach (TabItem v in tc.Items) {
+					if (v.Header is string) continue;
+					v.Padding = new(6, 2, 6, 2);
+				}
+				return;
+			}
 			
 			if (height < 0) height = tc.ActualHeight;
 			
@@ -74,7 +80,11 @@ public partial class KPanels {
 			_tab.isVerticalHeader = vertHeader;
 			var dock = tc.TabStripPlacement;
 			foreach (TabItem v in tc.Items) {
-				v.Style = vertHeader ? (dock == Dock.Left ? s_styleTabLeft : s_tyleTabRight) : s_styleTabItem;
+				if (v.Header is string) {
+					v.Style = vertHeader ? (dock == Dock.Left ? s_styleTabLeft : s_tyleTabRight) : s_styleTabItem;
+				} else {
+					v.Padding = vertHeader ? new(2, 6, 2, 6) : new(6, 2, 6, 2);
+				}
 			}
 			
 			double _CalcHeight() {
@@ -83,11 +93,14 @@ public partial class KPanels {
 				var font = new Typeface(tc.FontFamily, tc.FontStyle, tc.FontWeight, tc.FontStretch);
 				var fsize = tc.FontSize;
 				var brush = SystemColors.ControlTextBrush;
-				//var ppd = VisualTreeHelper.GetDpi(tc).PixelsPerDip; print.it(ppd); //ignored, and we don't need it
 				double r = 4;
 				foreach (TabItem v in tc.Items) {
-					var f = new FormattedText(v.Header.ToString(), cult, fdir, font, fsize, brush, 1);
-					r += f.Width + 11;
+					if (v.Header is string s) {
+						var f = new FormattedText(s, cult, fdir, font, fsize, brush, 1);
+						r += f.Width + 11;
+					} else {
+						r += 16 + 12;
+					}
 				}
 				return r;
 			}
@@ -98,9 +111,20 @@ public partial class KPanels {
 		/// Caller before must call AddChild (or AddSibling) and set _index.
 		/// </summary>
 		void _AddToTab(bool moving) {
-			var ti = new TabItem { Style = s_styleTabItem, Header = _leaf.name, Content = _elem, Tag = this };
+			object header = _leaf.name;
+			string tooltip = null;
+			if (_leaf.icon is string icon) {
+				try {
+					header = ImageUtil.LoadWpfImageElement(icon);
+					tooltip = _leaf.name;
+				}
+				catch (Exception ex) { Debug_.Print(ex); }
+			}
+			
+			var ti = new TabItem { Style = s_styleTabItem, Header = header, Content = _elem, Tag = this, ToolTip = tooltip };
 			var tc = Parent._tab.tc;
 			tc.Items.Insert(_index, ti);
+			
 			if (moving) {
 				_ShiftSiblingIndices(1);
 				Parent._VerticalTabHeader(onMove: true);

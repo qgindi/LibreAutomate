@@ -45,6 +45,7 @@ public partial class KPanels {
 			public FrameworkElement content; //app sets it = any element
 			public FrameworkElement header; //TextBlock if panel/userdocument, Rectangle if toolbar/documentplaceholder. null if in tab.
 			public string name; //used by the indexer to find it, also as header/tabitem text
+			public string icon; //tab item icon to display instead of text
 			public bool addedLater; //added with AddSibling
 			public bool canClose; //AddSibling(canClose). Adds context menu item "Close".
 			public bool isExtension; //AddSibling(isExtension). Saves.
@@ -90,6 +91,7 @@ public partial class KPanels {
 				_elem = _leaf.panel = new();
 				_leafType = tag[0] switch { 'p' => LeafType.Panel, 't' => LeafType.Toolbar, _ => LeafType.Document };
 				_leaf.name = x.Attr("name") ?? throw new ArgumentException("XML element without 'name'");
+				if (tag[0] == 'p') _pm._dictIcons?.TryGetValue(_leaf.name, out _leaf.icon);
 				_leaf.isExtension = x.HasAttr("ext");
 				_Dictionary.Add(_leaf.name, this);
 				break;
@@ -394,20 +396,19 @@ public partial class KPanels {
 							TextTrimming = TextTrimming.CharacterEllipsis
 						};
 					} else if (_IsToolbar) {
-						var c = new Rectangle {
+						var c = new Border {
 							MinHeight = 5,
 							MinWidth = 5,
-							Fill = s_toolbarHeaderBrush,
-							//note: without Fill there are no events
+							Background = s_toolbarHeaderBrush,
 						};
-						c.MouseEnter += (_, _) => c.Fill = _pm.HeaderBrush;
-						c.MouseLeave += (_, _) => c.Fill = s_toolbarHeaderBrush;
+						c.MouseEnter += (_, _) => c.Background = _pm.HeaderBrush;
+						c.MouseLeave += (_, _) => c.Background = s_toolbarHeaderBrush;
 						_leaf.header = c;
 					} else { //document placeholder
-						var c = new Rectangle {
+						var c = new Border {
 							//MinHeight = 5, MinWidth = 5, //rejected. Let be 0 (no header). User could accidentally undock when trying to scroll.
 							//	Not tested headerless with tabbed documents. Then probably this code not used because _CanHaveHeaderWithText true.
-							Fill = _pm.HeaderBrush,
+							Background = _pm.HeaderBrush,
 						};
 						_leaf.header = c;
 						
@@ -484,6 +485,7 @@ public partial class KPanels {
 		ParentInfo ILeaf.Parent => new ParentInfo(_leaf.panel.Panel, Parent._elem, _index);
 		
 		ILeaf ILeaf.AddSibling(bool after, LeafType type, string name, bool canClose, bool isExtension) {
+			Debug_.PrintIf(!isExtension); //currently using only for adding extensions. Consider: add parameter `icon`.
 			if (name == null || (type is not (LeafType.Panel or LeafType.Toolbar or LeafType.Document))) throw new ArgumentException();
 			return new _Node(this, after, type, name, canClose, isExtension);
 		}
@@ -497,18 +499,18 @@ public partial class KPanels {
 			_Dictionary.Remove(_leaf.name);
 		}
 		
-		void ILeaf.Rename(string name) {
-			//if (!_IsLeaf) throw new InvalidOperationException(); //impossible, unless called from this class
-			if (name == null) throw new ArgumentException();
-			_Dictionary.Remove(_leaf.name);
-			_Dictionary.Add(_leaf.name = name, this);
-			if (_leaf.header is TextBlock t) t.Text = name;
-			if (_ParentIsTab) {
-				(Parent._tab.tc.Items[_index] as TabItem).Header = name;
-				Parent._VerticalTabHeader(onMove: true);
-			}
-			if (_floatWindow != null) _floatWindow.Title = name;
-		}
+		//void ILeaf.Rename(string name) {
+		//	//if (!_IsLeaf) throw new InvalidOperationException(); //impossible, unless called from this class
+		//	if (name == null) throw new ArgumentException();
+		//	_Dictionary.Remove(_leaf.name);
+		//	_Dictionary.Add(_leaf.name = name, this);
+		//	if (_leaf.header is TextBlock t) t.Text = name;
+		//	if (_ParentIsTab) {
+		//		(Parent._tab.tc.Items[_index] as TabItem).Header = name;
+		//		Parent._VerticalTabHeader(onMove: true);
+		//	}
+		//	if (_floatWindow != null) _floatWindow.Title = name;
+		//}
 		
 		public event EventHandler<bool> VisibleChanged;
 		
