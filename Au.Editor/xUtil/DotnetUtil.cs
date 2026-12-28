@@ -115,7 +115,7 @@ static class DotnetUtil {
 		
 		if (s_minimalSdkDir is null) {
 			string dotnetDir = folders.ThisAppBS + @"SDK", sdkDir = dotnetDir + @"\sdk", sdkVerDir = null;
-			if (filesystem.exists(sdkDir, true).Directory && !Downloader.IsDirectoryInvalid(dotnetDir)) {
+			if (filesystem.exists(sdkDir).Directory && !Downloader.IsDirectoryInvalid(dotnetDir)) {
 				sdkVerDir = Directory.EnumerateDirectories(sdkDir, Environment.Version.ToString(2) + ".*").FirstOrDefault();
 			}
 			if (sdkVerDir is null) {
@@ -137,7 +137,7 @@ static class DotnetUtil {
 					try {
 						if (0 == run.console(out string v, dotnetExe, "--version", curDir: folders.ThisApp)) { //fast. Use `curDir: folders.ThisApp` because it searches for global.json (and SDK version in it) in this and ancestor dirs.
 							var dir = Path2.GetDirectory(dotnetExe) + @"\sdk\" + v.Trim();
-							if (filesystem.exists(dir, true).Directory) (s_fullDotnetExe, s_fullSdkDir) = (dotnetExe, dir);
+							if (filesystem.exists(dir).Directory) (s_fullDotnetExe, s_fullSdkDir) = (dotnetExe, dir);
 							Debug_.PrintIf(s_fullSdkDir is null, dir);
 						}
 					}
@@ -152,9 +152,10 @@ static class DotnetUtil {
 		
 		static bool _EnsureLink(string name) {
 			var link = folders.ThisAppBS + @"SDK\" + name;
-			if (!filesystem.exists(link, true).IsNtfsLink) {
-				var fullDotnetDir = folders.NetRuntime.Path.RxReplace(@"(\\[^\\]+){3}$", "", 1);
-				try { filesystem.more.createSymbolicLink(link, fullDotnetDir + @"\" + name, CSLink.Junction, deleteOld: true); }
+			var target = folders.NetRuntime.Path.RxReplace(@"(\\[^\\]+){3}$", "", 1) / name;
+			bool linkExists = filesystem.exists(link).IsLink && filesystem.more.isSameFile(target, link);
+			if (!linkExists) {
+				try { filesystem.more.createSymbolicLink(link, target, CSLink.Junction, deleteOld: true); }
 				catch (Exception ex) { print.warning(ex, c_errorInstallMinimalSDK); return false; }
 			}
 			return true;

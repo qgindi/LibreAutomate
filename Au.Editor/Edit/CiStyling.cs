@@ -331,6 +331,7 @@ partial class CiStyling {
 			ClassificationTypeNames.ExcludedCode => EStyle.Excluded,
 			ClassificationTypeNames.ExtensionMethodName => EStyle.Function,
 			ClassificationTypeNames.FieldName => EStyle.Field,
+			ClassificationTypeNames.FunctionPointerName => EStyle.Type,
 			//ClassificationTypeNames.Identifier => _TryResolveMethod(),
 			ClassificationTypeNames.InterfaceName => EStyle.Type,
 			ClassificationTypeNames.Keyword => EStyle.Keyword,

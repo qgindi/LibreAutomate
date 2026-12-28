@@ -63,6 +63,13 @@ class DPortable : KDialogWindow {
 		b.R.StartGrid().Span(2).Columns(0, -1);
 		b.R.Add<TextBlock>("Copy folder").Font(bold: true).Add<TextBlock>("Skip subfolders").Font(bold: true);
 		_dApp = _AddDir(folders.ThisApp, "", "Program files (LA, .NET)", skipAlways: [@"\SDK"]);
+		using (b.R.StartStack()) {
+			b.Add<TextBlock>(".NET runtimes:")
+				.Add(out KCheckBox x64, "x64").Checked(0 == (App.Settings.portable_net & 1))
+				.Add(out KCheckBox arm64, "arm64").Checked(0 == (App.Settings.portable_net & 2));
+			x64.CheckChanged += (_, _) => { App.Settings.portable_net ^= 1; };
+			arm64.CheckChanged += (_, _) => { App.Settings.portable_net ^= 2; };
+		}
 		_dWs = _AddDir(App.Model.WorkspaceDirectory, @"data\doc\" + Path2.GetName(App.Model.WorkspaceDirectory), "Workspace (scripts etc)");
 		_dSett = _AddDir(folders.ThisAppDocuments + ".settings", @"data\doc\.settings", @"Settings");
 		_dScript = _AddDir(folders.ThisAppDocuments + "_script", @"data\doc\_script", @"Script data");
@@ -124,35 +131,49 @@ class DPortable : KDialogWindow {
 		Action portableWsPathSetting = _WsPathInPortableSettings();
 		
 		if (_dApp.copy || !_exists) {
-			_Copy(_dApp, "/mir /xf unins* /xd dotnet dotnetARM data");
+			_Copy(_dApp, "/mir /xd dotnet dotnetARM data");
+			_Net();
+		}
+		
+		void _Net() {
+			bool needX64 = 0 == (App.Settings.portable_net & 1), needArm64 = 0 == (App.Settings.portable_net & 2);
+			if (!(needX64 || needArm64)) return;
 			
 			bool isArm = osVersion.isArm64Process;
 			if (isArm) _RenameArm64();
 			
 			//write the app-relative path of the portable .NET runtime into program files that will use it
 			foreach (string s in new[] { "Au.Editor.exe", "Au.Editor-arm.exe", "Au.Task.exe", "Au.Task-arm.exe" }) {
+				bool armExe = s.Contains("-arm");
+				if (!(armExe ? needArm64 : needX64)) continue;
 				var path = App.Settings.portable_dir + @"\" + s;
-				CompilerUtil.Apphost.PatchPortableLA_DotnetPath(path, @"dotnet" + (s.Contains("-arm") ? "ARM" : ""));
+				CompilerUtil.Apphost.PatchPortableLA_DotnetPath(path, @"dotnet" + (armExe ? "ARM" : ""));
 			}
 			
 			//.NET runtimes
 			
 			string version = Environment.Version.ToString();
-			string toDotnet = App.Settings.portable_dir + (!isArm ? @"\dotnet" : @"\dotnetARM");
+			string toDotnet = App.Settings.portable_dir + (isArm ? @"\dotnetARM" : @"\dotnet");
 			string toDotnetOther = App.Settings.portable_dir + (isArm ? @"\dotnet" : @"\dotnetARM");
 			
 			filesystem.delete(toDotnet);
-			_Copy2(_dirNet, toDotnet + @"\shared\Microsoft.NETCore.App\" + version, "/e");
-			_Copy2(_dirNetDesktop, toDotnet + @"\shared\Microsoft.WindowsDesktop.App\" + version, "/e");
-			_Copy2(Path2.Normalize($@"{_dirNet}\..\..\..\host\fxr\{version}"), toDotnet + @"\host\fxr\" + version, "/e");
+			if (isArm ? needArm64 : needX64) {
+				_Copy2(_dirNet, toDotnet + @"\shared\Microsoft.NETCore.App\" + version, "/e");
+				_Copy2(_dirNetDesktop, toDotnet + @"\shared\Microsoft.WindowsDesktop.App\" + version, "/e");
+				_Copy2(Path2.Normalize($@"{_dirNet}\..\..\..\host\fxr\{version}"), toDotnet + @"\host\fxr\" + version, "/e");
+			}
 			
 			//download .NET runtime for other CPU architecture
-			try {
-				DotnetUtil.DownloadNetRuntimes(isArm ? "x64" : "arm64", toDotnetOther, print);
-			}
-			catch (Exception ex) {
-				string arch = isArm ? "x64" : "Arm64";
-				print.warning($"Failed to download .NET Runtime {arch}. Only .NET Runtime {(isArm ? "Arm64" : "x64")} has been copied to the portable folder. On Windows {arch} the portable app will run only if .NET Runtime {arch} is installed there. Exception:\r\n{ex}");
+			if (isArm ? needX64 : needArm64) {
+				string arch = isArm ? "x64" : "arm64";
+				try {
+					DotnetUtil.DownloadNetRuntimes(arch, toDotnetOther, print);
+				}
+				catch (Exception ex) {
+					print.warning($"Failed to download .NET Runtime {arch}. {ex}");
+				}
+			} else {
+				filesystem.delete(toDotnetOther);
 			}
 		}
 		
@@ -192,6 +213,9 @@ class DPortable : KDialogWindow {
 				}
 				100.ms();
 			}
+			
+			//never mind: does not delete existing newly ignored directories.
+			//  Robocopy does not have such option. And we don't know whether should delete. Let users delete manually.
 			
 			//CONSIDER: options:
 			//	1. Keep new and newer portable files. (instead of /mir use /e /xo; or /mir /xo /xx)
@@ -259,7 +283,7 @@ class DPortable : KDialogWindow {
 		return b.ToString();
 	}
 	
-	string _RobocopyArgs(bool log, _Dir d, string how) => _RobocopyArgs(log, d.local, d.portable, how, d.Skip);
+	//string _RobocopyArgs(bool log, _Dir d, string how) => _RobocopyArgs(log, d.local, d.portable, how, d.Skip);
 	
 	async void _PrintDetails() {
 		print.clear();
@@ -275,23 +299,25 @@ class DPortable : KDialogWindow {
 		
 		static async Task<long> _GetDirSize(_Dir d, string how = "/mir") => await _GetDirSize2(d.local, how, d.Skip);
 		
+		bool isArm = osVersion.isArm64Process;
 		long sizeApp = await _GetDirSize(_dApp);
 		long sizeNet = await _GetDirSize2(_dirNet) + await _GetDirSize2(_dirNetDesktop);
+		long sizeNetLocal = 0 == (App.Settings.portable_net & (isArm ? 2 : 1)) ? sizeNet : 0;
+		long sizeNetDownl = 0 == (App.Settings.portable_net & (isArm ? 1 : 2)) ? sizeNet : 0;
 		long sizeWs = await _GetDirSize(_dWs);
 		long sizeSett = await _GetDirSize(_dSett);
 		long sizeScript = await _GetDirSize(_dScript);
 		long sizeDoc = await _GetDirSize(_dDoc, $"""/mir /xd "{_dWs.local}" "{_dSett.local}" "{_dScript.local}" """);
 		long sizeRoaming = await _GetDirSize(_dRoaming);
-		bool isArm = osVersion.isArm64Process;
 		
 		var b = new StringBuilder();
 		b.AppendLine($"""
 <><lc YellowGreen>Portable LibreAutomate setup details. The 'Skip subfolders' setting is applied.<>
-Total size: {_MB(sizeApp + sizeNet + sizeWs + sizeSett + sizeScript + sizeDoc + sizeRoaming)} MB.
+Total size: {_MB(sizeApp + sizeNetLocal + sizeNetDownl + sizeWs + sizeSett + sizeScript + sizeDoc + sizeRoaming)} MB.
 Folder sizes (MB):
 	{"Program",-20} {_MB(sizeApp)}
-	{$".NET Runtime {(isArm ? "Arm64" : "x64")}",-20} {_MB(sizeNet)}
-	{$".NET Runtime {(isArm ? "x64" : "Arm64")}",-20} ~{_MB(sizeNet)} (download)
+	{$".NET Runtime {(isArm ? "Arm64" : "x64")}",-20} {_MB(sizeNetLocal)}
+	{$".NET Runtime {(isArm ? "x64" : "Arm64")}",-20} ~{_MB(sizeNetDownl)} (download)
 	{"Workspace",-20} {_MB(sizeWs)}
 	{"Settings",-20} {_MB(sizeSett)}
 	{"Script data",-20} {_MB(sizeScript)}
@@ -325,6 +351,9 @@ Folder sizes (MB):
 	
 	string _ValidateFolder() {
 		if (App.Settings.portable_dir.NE()) return "Where to install?";
+		
+		var root = Path.GetPathRoot(App.Settings.portable_dir);
+		if (!filesystem.exists(root)) return $"Drive {root} does not exist";
 		
 		//error if workspace is in portable folder (shared). Or part of it (link target).
 		if (filesystem.exists(App.Settings.portable_dir)) {

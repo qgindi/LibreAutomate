@@ -225,6 +225,7 @@ System.Threading.Tasks.TaskCanceledException
 	public string portable_dir;
 	public int portable_check = -1;
 	public string[] portable_skip;
+	public byte portable_net;
 
 	//DSnippets
 	public Dictionary<string, HashSet<string>> ci_hiddenSnippets;

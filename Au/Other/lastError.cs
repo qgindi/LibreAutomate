@@ -78,6 +78,12 @@ public static class lastError {
 	/// <summary>
 	/// <c>errorCode is Api.ERROR_FILE_NOT_FOUND or Api.ERROR_PATH_NOT_FOUND or Api.ERROR_BAD_NET_NAME or Api.ERROR_BAD_NETPATH</c>
 	/// </summary>
-	internal static bool IsFileNotFoundError_(int errorCode)
+	internal static bool IsFileNotFound_(int errorCode)
 		=> errorCode is Api.ERROR_FILE_NOT_FOUND or Api.ERROR_PATH_NOT_FOUND or Api.ERROR_BAD_NET_NAME or Api.ERROR_BAD_NETPATH;
+	
+	/// <summary>
+	/// <c>errorCode is Api.ERROR_FILE_NOT_FOUND or Api.ERROR_PATH_NOT_FOUND or Api.ERROR_BAD_NET_NAME or Api.ERROR_BAD_NETPATH or Api.ERROR_NOT_READY</c>
+	/// </summary>
+	internal static bool IsFileNotFoundOrNotReady_(int errorCode)
+		=> errorCode is Api.ERROR_FILE_NOT_FOUND or Api.ERROR_PATH_NOT_FOUND or Api.ERROR_BAD_NET_NAME or Api.ERROR_BAD_NETPATH or Api.ERROR_NOT_READY;
 }

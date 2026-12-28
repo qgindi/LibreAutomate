@@ -16,7 +16,7 @@ namespace Au.More {
 		/// <param name="port">TCP port. Default 4455. If 0, uses the first available port in the dynamic/private ports range (49152-65535); you can use the <i>started</i> callback to discover it.</param>
 		/// <param name="ip">A local IPv4 or IPv6 address, like <c>"127.0.0.1"</c> or <c>"[::1]"</c>. If <c>null</c> (default), uses <see cref="IPAddress.IPv6Any"/> and dual mode (supports IPv6 and IPv4 connections).</param>
 		/// <param name="started">Called when the server started (after <see cref="TcpListener.Start()"/>).</param>
-		/// <exception cref="Exception">Exceptions of <see cref="TcpListener"/> functions. Unlikely.</exception>
+		/// <exception cref="Exception">Exceptions of <see cref="TcpListener"/> functions.</exception>
 		/// <remarks>
 		/// Runs all the time and listens for new TCP client connections. For each connected client starts new thread, creates new object of your <see cref="HttpServerSession"/>-based type, and calls <see cref="Run"/>, which calls <see cref="MessageReceived"/>. Supports keep-alive. Multiple sessions can run simultaneously.
 		///
