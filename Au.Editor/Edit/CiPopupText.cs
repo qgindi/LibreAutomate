@@ -134,6 +134,8 @@ class CiPopupText {
 			var c = Content as FlowDocumentControl;
 			var ds = base.MeasureContent(availableSize);
 			
+			//TODO: adds scrollbar to WINAPI popups. Maybe because has text of different font.
+			
 			//Find the paragraph containing the widest line.
 			//Ignore non-text paragraphs; eg separators would make the calculated width = the available width.
 			//Never mind: rectangles of offscreen paragraphs now are empty (until scrolled there?).

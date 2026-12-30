@@ -82,7 +82,7 @@ public sealed class FileWatcher : IDisposable {
 	}
 	
 	void _SetTimestamp() {
-		filesystem.GetTime_(_file, out _timestamp);
+		FileInfo_.GetWriteTime(_file, out _timestamp);
 	}
 	
 	/// <summary>
@@ -110,15 +110,15 @@ public sealed class FileWatcher : IDisposable {
 				_ = Task.Delay(100, _cts.Token).ContinueWith(t => { //to cancel previous duplicate events
 					try {
 						if (t.IsCanceled) return;
-						bool exists = filesystem.GetProp_(_file, out var p);
+						bool exists = FileInfo_.GetProps(_file, out var p);
 						bool deleted = e.ChangeType == WatcherChangeTypes.Deleted && !exists;
 						if (deleted) {
 							_timestamp = 0;
 						} else {
 							Debug_.PrintIf(!exists); if (!exists) return; //maybe temporarily deleted; we should get 'deleted' notification afterwards
 							Debug_.PrintIf(p.size == 0); if (p.size == 0) return; //eg VSCode saves like this: opens, clears, closes; then opens writes closes. Normally the first notification is canceled, but.
-							if (p.time == _timestamp) return;
-							_timestamp = p.time;
+							if (p.timeWritten == _timestamp) return;
+							_timestamp = p.timeWritten;
 						}
 						//print.it(e.ChangeType, e.Name);
 						_action?.Invoke();

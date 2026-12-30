@@ -1,6 +1,3 @@
-
-//#define TEST_FINDFIRSTFILEEX
-
 using Microsoft.Win32;
 
 namespace Au;
@@ -9,10 +6,10 @@ namespace Au;
 /// File and directory functions. Copy, move, delete, find, get properties, enumerate, create directory, load/save, etc.
 /// </summary>
 /// <remarks>
-/// Also you can use .NET file system classes, such as <see cref="File"/> and <see cref="Directory"/> in <c>System.IO</c> namespace. In the past they were too limited and unsafe to use, for example no long paths, too many exceptions, difficult to recursively enumerate directories containing protected items. Later improved, but this class still has something they don't, for example environment variables in path, safe load/save. This class does not have low-level functions to open/read/write files.
+/// Also you can use .NET file system classes, such as <see cref="File"/> and <see cref="Directory"/>. This class has something they don't, for example environment variables in path, safer load/save, get multiple properties in single call, copy directories.
 /// 
-/// Most functions support only full path. Most of them throw <see cref="ArgumentException"/> if passed a filename or relative path, ie in "current directory". Using current directory is unsafe.
-/// Most functions support extended-length paths (longer than 259). Such local paths should have <c>@"\\?\"</c> prefix, like <c>@"\\?\C:\..."</c>. Such network path should be like <c>@"\\?\UNC\server\share\..."</c>. See <see cref="Path2.PrefixLongPath"/>, <see cref="Path2.PrefixLongPathIfNeed"/>. Many functions support long paths even without prefix.
+/// Most functions support only full path, because using the current directory is unsafe. They throw <see cref="ArgumentException"/> if passed a filename or relative path.
+/// Most functions support extended-length paths (longer than 259), even without prefix <c>@"\\?\"</c> etc. They call <see cref="Path2.PrefixLongPath"/> if need.
 /// 
 /// Disk drives like <c>@"C:\"</c> or <c>"C:"</c> are directories too.
 /// </remarks>
@@ -20,194 +17,13 @@ public static partial class filesystem {
 	#region exists, attributes, properties
 	
 	/// <summary>
-	/// Contains the write/create times, size and attributes of a file or directory.
-	/// The equality method and operators compare only <see cref="time"/>, <see cref="size"/> and attributes <c>Directory</c> and <c>ReparsePoint</c>; not <see cref="timeCreated"/>.
+	/// Gets file or directory attributes as <see cref="FAttr"/> that tells whether it exists, is directory, is link.
 	/// </summary>
-	/// <param name="time">The last write time UTC as FILETIME.</param>
-	/// <param name="size">0 if directory.</param>
-	/// <param name="attr"></param>
-	/// <param name="timeCreated">The creation time UTC as FILETIME.</param>
-	internal record struct Prop_(long time, long size, FileAttributes attr, long timeCreated) {
-		public bool Equals(Prop_ p) => p.time == time && p.size == size && (p.attr & (FileAttributes.Directory | FileAttributes.ReparsePoint)) == (attr & (FileAttributes.Directory | FileAttributes.ReparsePoint));
-		
-		public override int GetHashCode() => time.GetHashCode();
-		
-		public DateTime TimeAsDateTime => DateTime.FromFileTimeUtc(time);
-	}
-	
-	/// <summary>
-	/// Gets the last write time, size and attributes of a file or directory.
-	/// </summary>
-	/// <param name="path">Full path. The function just asserts full path and calls <see cref="Path2.PrefixLongPathIfNeed"/>.</param>
-	/// <param name="prop"></param>
-	/// <returns><c>false</c> if does not exist or access denied. No exceptions.</returns>
-	internal static unsafe bool GetProp_(string path, out Prop_ prop) {
-		Debug.Assert(Path2.IsFullPath(path));
-		prop = default;
-		path = Path2.PrefixLongPathIfNeed(path);
-		if (!Api.GetFileAttributesEx(path, 0, out var d)) {
-			if (!_GetAttributesOnError(path, FAFlags.DontThrow, out _, out _, &d)) return false;
-		}
-		prop = new(d.ftLastWriteTime, d.Size, d.dwFileAttributes, d.ftCreationTime);
-		return true;
-	}
-	
-	/// <summary>
-	/// Gets the last write time of a file or directory.
-	/// </summary>
-	/// <param name="path">Full path. The function just asserts full path and calls <see cref="Path2.PrefixLongPathIfNeed"/>.</param>
-	/// <param name="time">Time UTC as <c>FILETIME</c>.</param>
-	/// <returns><c>false</c> if does not exist or access denied. No exceptions.</returns>
-	internal static bool GetTime_(string path, out long time) {
-		bool ok = GetProp_(path, out var p);
-		time = p.time;
-		return ok;
-	}
-	
-	/// <summary>
-	/// Gets file or directory attributes, size and times.
-	/// </summary>
-	/// <returns><c>false</c> if the file/directory does not exist.</returns>
-	/// <param name="path">Full path. Supports <c>@"\.."</c> etc. If flag <c>UseRawPath</c> not used, supports environment variables (see <see cref="Path2.Expand"/>).</param>
-	/// <param name="properties">Receives properties.</param>
-	/// <param name="flags"></param>
-	/// <exception cref="ArgumentException">Not full path (when not used flag <c>UseRawPath</c>).</exception>
-	/// <exception cref="AuException">The file/directory exists but failed to get its properties. Not thrown if used flag <c>DontThrow</c>.</exception>
+	/// <param name="path">Full path. Supports <c>@"\.."</c> etc. Supports environment variables (see <see cref="Path2.Expand"/>).</param>
 	/// <remarks>
-	/// Calls API <ms>GetFileAttributesEx</ms>. Supports <see cref="lastError"/> (useful with flag <c>DontThrow</c>).
-	/// For NTFS links, gets properties of the link, not of its target.
-	/// You can also get these properties with <see cref="list"/>.
-	/// </remarks>
-	public static unsafe bool getProperties(string path, out FileProperties properties, FAFlags flags = 0) {
-		properties = default;
-		path = Path2.NormalizeMinimally_(flags.Has(FAFlags.UseRawPath), path);
-		if (!Api.GetFileAttributesEx(path, 0, out var d)) {
-			if (!_GetAttributesOnError(path, flags, out _, out _, &d)) return false;
-		}
-		properties.Attributes = d.dwFileAttributes;
-		properties.Size = d.Size;
-		properties.LastWriteTimeUtc = DateTime.FromFileTimeUtc(d.ftLastWriteTime);
-		properties.CreationTimeUtc = DateTime.FromFileTimeUtc(d.ftCreationTime);
-		properties.LastAccessTimeUtc = DateTime.FromFileTimeUtc(d.ftLastAccessTime);
-		if (d.dwFileAttributes.Has(FileAttributes.ReparsePoint)) properties.IsNtfsLink = IsNtfsLink_(path);
-		return true;
-	}
-	
-	/// <summary>
-	/// Gets file or directory attributes.
-	/// </summary>
-	/// <returns><c>false</c> if the file/directory does not exist.</returns>
-	/// <param name="path">Full path. Supports <c>@"\.."</c> etc. If flag <c>UseRawPath</c> not used, supports environment variables (see <see cref="Path2.Expand"/>).</param>
-	/// <param name="attributes">Receives attributes, or 0 if failed.</param>
-	/// <param name="flags"></param>
-	/// <exception cref="ArgumentException">Not full path (when not used flag <c>UseRawPath</c>).</exception>
-	/// <exception cref="AuException">Failed. Not thrown if used flag <c>DontThrow</c>.</exception>
-	/// <remarks>
-	/// Calls API <ms>GetFileAttributes</ms>. Supports <see cref="lastError"/> (useful with flag <c>DontThrow</c>).
-	/// For NTFS links, gets attributes of the link, not of its target.
-	/// </remarks>
-	public static unsafe bool getAttributes(string path, out FileAttributes attributes, FAFlags flags = 0) {
-		path = Path2.NormalizeMinimally_(flags.Has(FAFlags.UseRawPath), path);
-		if (Api.GetFileAttributes(path, out attributes)) return true;
-		return _GetAttributesOnError(path, flags, out attributes, out _);
-	}
-	
-	static unsafe bool _GetAttributesOnError(string path, FAFlags flags, out FileAttributes attr, out bool ntfsLink, Api.WIN32_FILE_ATTRIBUTE_DATA* p = null) {
-		attr = 0; ntfsLink = false;
-		var ec = lastError.code;
-		if (lastError.IsFileNotFoundError_(ec) || ec is Api.ERROR_NOT_READY) return false;
-		switch (ec) {
-		case Api.ERROR_SHARING_VIOLATION: //eg c:\pagefile.sys. GetFileAttributes fails, but FindFirstFile succeeds.
-		case Api.ERROR_ACCESS_DENIED: //probably in a protected directory. Then FindFirstFile fails, but try anyway. Or a file marked for deletion.
-			var d = new Api.WIN32_FIND_DATA();
-			var hfind = Api.FindFirstFile(path, out d);
-			if (hfind != -1) {
-				Api.FindClose(hfind);
-				attr = d.dwFileAttributes;
-				if (p != null) {
-					p->dwFileAttributes = d.dwFileAttributes;
-					p->nFileSizeHigh = d.nFileSizeHigh;
-					p->nFileSizeLow = d.nFileSizeLow;
-					p->ftCreationTime = d.ftCreationTime;
-					p->ftLastAccessTime = d.ftLastAccessTime;
-					p->ftLastWriteTime = d.ftLastWriteTime;
-				}
-				ntfsLink = d.IsNtfsLink;
-				return true;
-			}
-			lastError.code = ec;
-			attr = (FileAttributes)(-1);
-			break;
-			//default:
-			//	Debug_.Print(lastError.messageFor(ec));
-			//	break;
-		}
-		return flags.Has(FAFlags.DontThrow) ? false : throw new AuException(ec, $"*get file attributes: '{path}'");
-	}
-	
-	/// <summary>
-	/// Gets attributes.
-	/// Returns <c>false</c> if INVALID_FILE_ATTRIBUTES or if relative path. No exceptions.
-	/// </summary>
-	static unsafe bool _GetAttributes(string path, out FileAttributes attr, out bool ntfsLink, bool useRawPath) {
-		path = Path2.NormalizeMinimally_(useRawPath, path, throwIfNotFullPath: false);
-		//note: NormalizeMinimally_ does not remove \ at the end. The API succeeds if "C:\x\dir\" but fails if "C:\x\file\" (it's good).
-		
-		if (Api.GetFileAttributes(path, out attr)) ntfsLink = attr.Has(FileAttributes.ReparsePoint) && IsNtfsLink_(path);
-		else if (!_GetAttributesOnError(path, FAFlags.DontThrow, out attr, out ntfsLink)) return false;
-		
-		if (!useRawPath && !Path2.IsFullPath(path)) { lastError.code = Api.ERROR_FILE_NOT_FOUND; return false; }
-		return true;
-	}
-	
-	/// <summary>
-	/// Sets file or directory attributes.
-	/// </summary>
-	/// <returns><c>false</c> if the file/directory does not exist.</returns>
-	/// <param name="path">Full path. Supports <c>@"\.."</c> etc. If flag <c>UseRawPath</c> not used, supports environment variables (see <see cref="Path2.Expand"/>).</param>
-	/// <param name="attributes">Attributes to set, add or remove.</param>
-	/// <param name="add"><c>null</c> (default) - set; <c>true</c> - add; <c>false</c> - remove.</param>
-	/// <param name="flags"></param>
-	/// <exception cref="ArgumentException">Not full path (when not used flag <c>UseRawPath</c>).</exception>
-	/// <exception cref="AuException">Failed. Not thrown if used flag <c>DontThrow</c>.</exception>
-	/// <remarks>
-	/// Calls API <ms>SetFileAttributes</ms>.
-	/// For NTFS links, sets attributes of the link, not of its target.
-	/// </remarks>
-	public static unsafe bool setAttributes(string path, FileAttributes attributes, bool? add = null, FAFlags flags = 0) {
-		path = Path2.NormalizeMinimally_(flags.Has(FAFlags.UseRawPath), path);
-		var a = attributes;
-		if (add != null) {
-			if (!Api.GetFileAttributes(path, out var v)) goto ge;
-			if (add.Value) a = v | attributes; else a = v & ~attributes;
-			if (a == attributes) return true;
-		}
-		if (Api.SetFileAttributes(path, a)) return true;
-		ge:
-		return flags.Has(FAFlags.DontThrow) ? false : throw new AuException(0, $"*set file attributes: '{path}'");
-	}
-	
-	/// <summary>
-	/// Calls API <c>FindFirstFile</c> to determine whether <i>path</i> is a NTFS link, such as symbolic link or mount point.
-	/// </summary>
-	/// <param name="path">Raw path (does not normalize).</param>
-	/// <returns>-1 failed, 0 no, 1 symlink, 2 mount, 3 other.</returns>
-	internal static bool IsNtfsLink_(string path) {
-		var hfind = Api.FindFirstFile(path, out var fd);
-		if (hfind == -1) return false;
-		Api.FindClose(hfind);
-		return fd.IsNtfsLink;
-	}
-	
-	/// <summary>
-	/// Gets file or directory attributes as <see cref="FAttr"/> that tells whether it exists, is directory, readonly, hidden, system, link. See examples.
-	/// </summary>
-	/// <param name="path">Full path. Supports <c>@"\.."</c> etc. If <i>useRawPath</i> is <c>false</c> (default), supports environment variables (see <see cref="Path2.Expand"/>). Can be <c>null</c>.</param>
-	/// <param name="useRawPath">Pass <i>path</i> to the API as it is, without any normalizing and full-path checking.</param>
-	/// <remarks>
-	/// Supports <see cref="lastError"/>. If you need exception when fails, instead call <see cref="getAttributes"/>.
-	/// Always use full path. If not full path: if <i>useRawPath</i> is <c>false</c> (default), can't find the file; if <i>useRawPath</i> is <c>true</c>, searches in "current directory".
+	/// Supports <see cref="lastError"/>.
 	/// For file system links gets attributes of the link, not of the target; does not care whether its target exists.
+	/// Always returns <c>false</c> if <c>path</c> is relative; use <see cref="Path.GetFullPath"/>.
 	/// </remarks>
 	/// <example>
 	/// <code><![CDATA[
@@ -223,30 +39,95 @@ public static partial class filesystem {
 	/// }
 	/// ]]></code>
 	/// </example>
-	public static FAttr exists(string path, bool useRawPath = false) {
-		if (_GetAttributes(path, out var a, out bool isLink, useRawPath)) return new(a, true, isLink);
-		return new(0, ((int)a == -1) ? null : false, false);
+	public static FAttr exists(string path)
+		=> FileInfo_.Exists(path);
+	
+	///
+	[ObsoleteInDebug, EditorBrowsable(EditorBrowsableState.Never)] //now useRawPath is a bad name, because normalizes path in any case, just does not check full path
+	public static FAttr exists(string path, bool useRawPath)
+		=> FileInfo_.Exists(path);
+	
+	/// <summary>
+	/// Gets file or directory attributes, size and times.
+	/// </summary>
+	/// <returns><c>false</c> if the file/directory does not exist or if failed (rare). Can fail if access denied.</returns>
+	/// <param name="path">Full path. Supports <c>@"\.."</c> etc. Supports environment variables (see <see cref="Path2.Expand"/>).</param>
+	/// <param name="properties">Result.</param>
+	/// <exception cref="ArgumentException">Not full path.</exception>
+	/// <remarks>
+	/// Calls API <ms>GetFileAttributesEx</ms>. Supports <see cref="lastError"/>.
+	/// For filesystem links, gets properties of the link, not of its target.
+	/// You can also get these properties with <see cref="list"/>.
+	/// </remarks>
+	public static bool getProperties(string path, out FileProperties properties) {
+		bool ok = FileInfo_.GetProps(path, out var t, true);
+		properties = t.ToFileProperties(ok);
+		return ok;
+	}
+	
+	///
+	[ObsoleteInDebug, EditorBrowsable(EditorBrowsableState.Never)]
+	public static bool getProperties(string path, out FileProperties properties, FAFlags flags) {
+		bool ok = FileInfo_.GetProps(path, out var t, !flags.Has(FAFlags.UseRawPath));
+		properties = t.ToFileProperties(ok);
+		if (ok || flags.Has(FAFlags.DontThrow) || lastError.IsFileNotFoundOrNotReady_(lastError.code)) return ok;
+		throw new AuException(0, $"*get file properties: '{path}'.");
 	}
 	
 	/// <summary>
-	/// Gets file system entry type - file, directory, link, whether it exists and is accessible.
-	/// Returns <c>NotFound</c> (0) if does not exist. Returns <c>AccessDenied</c> (&lt; 0) if exists but this process cannot access it and get attributes.
-	/// Calls API <ms>GetFileAttributes</ms>.
+	/// Gets file or directory attributes.
 	/// </summary>
-	/// <param name="path">Full path. Supports <c>@"\.."</c> etc. If <i>useRawPath</i> is <c>false</c> (default), supports environment variables (see <see cref="Path2.Expand"/>). Can be <c>null</c>.</param>
-	/// <param name="useRawPath">Pass path to the API as it is, without any normalizing and full-path checking.</param>
+	/// <returns><c>false</c> if the file/directory does not exist or if failed (rare). Can fail if access denied.</returns>
+	/// <param name="path">Full path. Supports <c>@"\.."</c> etc. Supports environment variables (see <see cref="Path2.Expand"/>).</param>
+	/// <param name="attributes">Result. If failed: -1 if access denied, else 0.</param>
+	/// <exception cref="ArgumentException">Not full path.</exception>
 	/// <remarks>
-	/// Supports <see cref="lastError"/>. If you need exception when fails, instead call <see cref="getAttributes"/>.
-	/// Always use full path. If path is not full: if <i>useRawPath</i> is <c>false</c> (default) returns <c>NotFound</c>; if <i>useRawPath</i> is <c>true</c>, searches in "current directory".
+	/// Calls API <ms>GetFileAttributes</ms>. Supports <see cref="lastError"/>.
+	/// For filesystem links, gets attributes of the link, not of its target.
 	/// </remarks>
-	internal static unsafe FileIs_ ExistsAs_(string path, bool useRawPath = false) {
-		if (!_GetAttributes(path, out var a, out bool ntfsLink, useRawPath)) {
-			return ((int)a == -1) ? FileIs_.AccessDenied : FileIs_.NotFound;
-		}
-		var R = a.Has(FileAttributes.Directory) ? FileIs_.Directory : FileIs_.File;
-		if (ntfsLink) R |= (FileIs_)4;
-		return R;
+	public static bool getAttributes(string path, out FileAttributes attributes)
+		=> FileInfo_.GetAttributes(path, out attributes, true);
+	
+	///
+	[ObsoleteInDebug, EditorBrowsable(EditorBrowsableState.Never)]
+	public static bool getAttributes(string path, out FileAttributes attributes, FAFlags flags) {
+		if (FileInfo_.GetAttributes(path, out attributes, checkFullPath: !flags.Has(FAFlags.UseRawPath))) return true;
+		if (flags.Has(FAFlags.DontThrow) || lastError.IsFileNotFoundOrNotReady_(lastError.code)) return false;
+		throw new AuException(0, $"*get file attributes: '{path}'.");
 	}
+	
+	/// <summary>
+	/// Sets file or directory attributes.
+	/// </summary>
+	/// <returns><c>false</c> if the file/directory does not exist or if failed to set attributes.</returns>
+	/// <param name="path">Full path. Supports <c>@"\.."</c> etc. Supports environment variables (see <see cref="Path2.Expand"/>).</param>
+	/// <param name="attributes">Attributes to set, add or remove.</param>
+	/// <param name="add"><c>null</c> (default) - set; <c>true</c> - add; <c>false</c> - remove.</param>
+	/// <exception cref="ArgumentException">Not full path.</exception>
+	/// <remarks>
+	/// Calls API <ms>SetFileAttributes</ms>. Supports <see cref="lastError"/>.
+	/// For filesystem links, sets attributes of the link, not of its target.
+	/// </remarks>
+	public static bool setAttributes(string path, FileAttributes attributes, bool? add = null) {
+		path = Path2.NormalizeMinimally_(path);
+		var a = attributes;
+		if (add != null) {
+			if (!Api.GetFileAttributes(path, out var v)) return false;
+			if (add.Value) a = v | attributes; else a = v & ~attributes;
+			if (a == attributes) return true;
+		}
+		return Api.SetFileAttributes(path, a);
+	}
+	
+	///
+	[ObsoleteInDebug, EditorBrowsable(EditorBrowsableState.Never)]
+	[OverloadResolutionPriority(-1)]
+	public static bool setAttributes(string path, FileAttributes attributes, bool? add = null, FAFlags flags = 0)
+		=> setAttributes(path, attributes, add);
+	//note: applying flags makes no sense, because most callers didn't use flags, therefore now is called the new overload directly.
+	//	The breaking changes are not important:
+	//	- Without flag DontThrow would throw if failed. This func is rarely used, and rarely fails.
+	//	- Flag UseRawPath would allow relative path. But it's just an undocumented side effect, not the purpose of the flag. With this library nobody should use relative paths.
 	
 	#endregion
 	
@@ -284,7 +165,7 @@ public static partial class filesystem {
 	/// </remarks>
 	/// <param name="path">Full or relative path or just filename with extension. Supports network paths too.</param>
 	/// <param name="dirs">0 or more directories where to search.</param>
-	public static unsafe string searchPath(string path, params string[] dirs) {
+	public static string searchPath(string path, params string[] dirs) {
 		if (path.NE()) return null;
 		
 		if (Path2.IsFullPathExpand(path, out string s, strict: false)) {
@@ -311,7 +192,7 @@ public static partial class filesystem {
 					?? Registry.GetValue(@"HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\App Paths\" + path, "", null) as string;
 				if (s != null) {
 					s = _PreparePath(s.Trim('"'));
-					if (exists(s, true)) return s;
+					if (exists(s)) return s;
 				}
 			}
 			catch (Exception ex) { Debug_.Print(ex); }
@@ -328,350 +209,7 @@ public static partial class filesystem {
 	
 	#endregion
 	
-	#region move, copy, rename, delete
-	
-	enum _FileOp { Rename, Move, Copy, }
-	
-	record class _CopyParams(FCFlags flags, PathFilter filter, (Func<FEFile, bool> fileFilter, Func<FEFile, int> dirFilter) deprecated = default);
-	
-	static unsafe void _FileOperation(_FileOp op, bool into, string path1, string path2, FIfExists ifExists, _CopyParams cp = null) {
-		string opName = (op == _FileOp.Rename) ? "rename" : ((op == _FileOp.Move) ? "move" : "copy");
-		path1 = _PreparePath(path1);
-		var type1 = ExistsAs_(path1, true);
-		if (type1 <= 0) throw new FileNotFoundException($"Failed to {opName}. File not found: '{path1}'");
-		
-		if (op == _FileOp.Rename) {
-			op = _FileOp.Move;
-			if (Path2.IsInvalidName(path2)) throw new ArgumentException($"Invalid filename: '{path2}'");
-			path2 = Path2.Join_(_RemoveFilename(path1), path2);
-		} else {
-			string path2Parent;
-			if (into) {
-				path2Parent = _PreparePath(path2);
-				path2 = Path2.Join_(path2Parent, _GetFilename(path1));
-			} else {
-				path2 = _PreparePath(path2);
-				path2Parent = _RemoveFilename(path2, true);
-			}
-			if (path2Parent != null) {
-				try { _CreateDirectory(path2Parent, pathIsPrepared: true); }
-				catch (Exception ex) { throw new AuException($"*create directory: '{path2Parent}'", ex); }
-			}
-		}
-		
-		bool ok = false, copy = op == _FileOp.Copy, mergeDirectory = false;
-		
-		_CheckIfDestinationExists();
-		
-		void _CheckIfDestinationExists() {
-			if (ifExists == FIfExists.MergeDirectory && type1 != FileIs_.Directory) ifExists = FIfExists.Fail;
-			
-			var type2 = ExistsAs_(path2, true);
-			if (type2 is FileIs_.NotFound) return;
-			if (ifExists == FIfExists.Fail) throw new AuException($"*{opName} '{path1}' to '{path2}'. The destination exists.");
-			if (type2 != type1) throw new AuException($"*{opName} '{path1}' to '{path2}'. The source is {type1}, and the destination exists as {type2}.");
-			
-			switch (more.comparePaths(path1, path2, true, true)) {
-			case CPResult.Failed: return;
-			case CPResult.Same when copy: throw new AuException("The destination is the same as the source.");
-			case CPResult.Same: return; //eg renaming "file.txt" to "FILE.txt"
-			case CPResult.AContainsB or CPResult.BContainsA: throw new AuException("The source and destination overlap.");
-			}
-			
-			bool isDir = type2 is FileIs_.Directory or FileIs_.NtfsLinkDirectory;
-			
-			if (ifExists == FIfExists.MergeDirectory) {
-				mergeDirectory = copy = true;
-			} else if (ifExists == FIfExists.RenameNew) {
-				path2 = Path2.MakeUnique(path2, isDir);
-			} else if (ifExists == FIfExists.RenameExisting) {
-				var path3 = Path2.MakeUnique(path2, isDir);
-				if (!_Move(path2, path3)) throw new AuException(0, $"*{opName} '{path1}' to '{path2}'. The destination exists. Failed to rename.");
-			} else {
-				_Delete(path2);
-			}
-		}
-		
-		if (!copy) {
-			//note: don't use MOVEFILE_COPY_ALLOWED, because then moving directory to another drive fails with ERROR_ACCESS_DENIED and we don't know that the reason is different drive
-			if (_Move(path1, path2)) return;
-			if (lastError.code == Api.ERROR_NOT_SAME_DEVICE) copy = true;
-		}
-		
-		if (copy) {
-			if (type1 == FileIs_.Directory) {
-				try {
-					_CopyDirectory(path1, path2, mergeDirectory, cp);
-					ok = true;
-				}
-				catch (Exception ex) when (op != _FileOp.Copy) {
-					throw new AuException($"*{opName} '{path1}' to '{path2}'", ex);
-				}
-			} else {
-				if (type1 == FileIs_.NtfsLinkDirectory)
-					ok = Api.CreateDirectoryEx(path1, path2, default);
-				else
-					ok = Api.CopyFileEx(path1, path2, Api.COPY_FILE_FAIL_IF_EXISTS | Api.COPY_FILE_COPY_SYMLINK);
-			}
-		}
-		
-		if (!ok) throw new AuException(0, $"*{opName} '{path1}' to '{path2}'");
-		
-		if (copy && op != _FileOp.Copy) {
-			try {
-				_Delete(path1);
-			}
-			catch (Exception ex) {
-				print.warning($"Failed to delete '{path1}' after copying it. {ex.Message}");
-			}
-		}
-	}
-	
-	/// <summary>
-	/// Calls <c>MoveFileEx</c>. If fails, and it's a directory, tries <c>SHFileOperation</c>.
-	/// If fails, in any case <c>lastError.code</c> is the code set by <c>MoveFileEx</c>.
-	/// No exceptions.
-	/// </summary>
-	static bool _Move(string path1, string path2) {
-		if (Api.MoveFileEx(path1, path2, 0)) return true;
-		var ec = lastError.code;
-		if (ec is Api.ERROR_ACCESS_DENIED /*or Api.ERROR_SHARING_VIOLATION*/ && filesystem.exists(path1).Directory) {
-			//The shell API often can move folders locked in explorer process.
-			//But fails eg if ERROR_SHARING_VIOLATION after showing Properties for something inside.
-			
-			Debug_.Print("MoveFileEx failed. Trying SHFileOperation.");
-			
-			var x = new Api.SHFILEOPSTRUCT() { wFunc = Api.FO_MOVE };
-			uint f = Api.FOF_NO_UI | Api.FOF_NORECURSION | Api.FOF_NO_CONNECTED_ELEMENTS; //info: FOF_NO_UI includes 4 flags - noerrorui, silent, noconfirm, noconfirmmkdir
-			x.fFlags = (ushort)f;
-			x.pFrom = path1 + "\0";
-			x.pTo = path2 + "\0";
-			x.hwnd = wnd.getwnd.root;
-			
-			run.thread(() => { Api.SHFileOperation(x); }).Join();
-			
-			if (filesystem.exists(path2).Directory && !filesystem.exists(path1).Directory) return true;
-		}
-		lastError.code = ec;
-		return false;
-	}
-	
-	struct _CDItem {
-		public string path;
-		public int relativeOffset;
-		public bool isDirectory, isLink;
-		
-		public _CDItem(FLEntry e) {
-			path = e.Path.ToString();
-			relativeOffset = e.Path.Length - e.RelativePath.Length;
-			isDirectory = e.IsDirectory;
-			isLink = e.IsLink;
-		}
-		
-		public _CDItem(FEFile e) {
-			path = e.FullPath;
-			relativeOffset = e.FullPath.Length - e.Name.Length + 1; //dep.Name is @"\relative\path" (FEFlags.NeedRelativePaths)
-			isDirectory = e.IsDirectory;
-			isLink = e.IsNtfsLink;
-		}
-	}
-	
-	//note: cp is null when moving (copy + delete)
-	//note: if merge, the destination directory must exist
-	static unsafe void _CopyDirectory(string path1, string path2, bool merge, _CopyParams cp) {
-		var flags = cp?.flags ?? 0;
-		_CDItem[] a;
-		if (cp != null && cp.deprecated != default) { //the user code called the deprecated `copy` overload with some parameters (filter functions) that are used only by the deprecated `enumerate` method
-			var eFlags = FEFlags.AllDescendants | FEFlags.NeedRelativePaths | FEFlags.UseRawPath;
-			if (flags.Has(FCFlags.IgnoreInaccessible)) eFlags |= FEFlags.IgnoreInaccessible;
-			if (flags.Has(FCFlags.SkipHiddenSystem)) eFlags |= FEFlags.SkipHiddenSystem;
-#pragma warning disable AU1 //Type or member is obsolete
-			var e1 = enumerate(path1, eFlags, cp.deprecated.fileFilter, cp.deprecated.dirFilter);
-#pragma warning restore AU1 //Type or member is obsolete
-			if (flags.Has(FCFlags.NoEmptyDirectories)) e1 = e1.Where(o => !o.IsDirectory); //FEFlags.OnlyFiles is ignored if using dirFilter
-			a = e1.Select(static e => new _CDItem(e)).ToArray();
-		} else {
-			var lFlags = FLFlags.Recurse;
-			if (flags.Has(FCFlags.IgnoreInaccessible)) lFlags |= FLFlags.IgnoreInaccessible;
-			if (flags.Has(FCFlags.SkipHiddenSystem)) lFlags |= FLFlags.SkipHiddenSystem;
-			bool? filesOnly = flags.Has(FCFlags.NoEmptyDirectories) ? true : null;
-			a = list(path1, cp?.filter, lFlags).Enumerate(static e => new _CDItem(e), filesOnly).ToArray();
-		}
-		
-		if (!merge) _CreateDirectoryLL(path2, path1);
-		
-		if (a.Length == 0) return;
-		bool ok = false;
-		string s1 = null, s2 = null;
-		int relOffset = a[0].relativeOffset;
-		
-		foreach (var f in a) {
-			s1 = f.path;
-			RStr relPath = s1.AsSpan(relOffset);
-			s2 = Path2.PrefixLongPathIfNeed(Path.Join(path2, relPath));
-			
-			_CreateDirectoryForCopy(s1, s2, relPath.Count('\\'));
-			
-			if (f.isDirectory) {
-				if (merge) switch (exists(s2, true)) {
-					case 2: continue; //never mind: check NTFS link mismatch
-					case 1: _DeleteL(s2, false); break;
-					}
-				
-				ok = Api.CreateDirectoryEx(s1, s2);
-				if (!ok && !f.isLink) ok = Api.CreateDirectory(s2);
-			} else {
-				if (merge && getAttributes(s2, out var attr, FAFlags.DontThrow | FAFlags.UseRawPath)) {
-					const FileAttributes badAttr = FileAttributes.ReadOnly | FileAttributes.Hidden;
-					if (0 != (attr & FileAttributes.Directory)) _Delete(s2);
-					else if (0 != (attr & badAttr)) Api.SetFileAttributes(s2, attr & ~badAttr);
-				}
-				
-				uint fl = Api.COPY_FILE_COPY_SYMLINK; if (!merge) fl |= Api.COPY_FILE_FAIL_IF_EXISTS;
-				ok = Api.CopyFileEx(s1, s2, fl);
-			}
-			if (!ok) {
-				if (f.isLink) {
-					//To create or copy NTFS links, need SeCreateSymbolicLinkPrivilege privilege.
-					//Admins have it, else this process cannot get it.
-					//Debug_.Print($"failed to copy NTFS link '{s1}'. It's OK, skipped it. Error: {lastError.messageFor()}");
-					continue;
-				}
-				if (flags.Has(FCFlags.IgnoreInaccessible)) {
-					if (lastError.code == Api.ERROR_ACCESS_DENIED) continue;
-				}
-				goto ge;
-			}
-		}
-		return;
-		ge:
-		string se = $"*copy directory '{path1}' to '{path2}'";
-		if (s1 != null) se += $" ('{s1}' to '{s2}')";
-		throw new AuException(0, se);
-	}
-	
-	/// <summary>
-	/// Renames file or directory.
-	/// </summary>
-	/// <param name="path">Full path.</param>
-	/// <param name="newName">New name without path. Example: <c>"name.txt"</c>.</param>
-	/// <param name="ifExists"></param>
-	/// <exception cref="ArgumentException">
-	/// - <i>path</i> is not full path (see <see cref="Path2.IsFullPath"/>).
-	/// - <i>newName</i> is invalid filename.
-	/// </exception>
-	/// <exception cref="FileNotFoundException"><i>path</i> not found.</exception>
-	/// <exception cref="AuException">Failed.</exception>
-	/// <remarks>
-	/// Uses API <ms>MoveFileEx</ms>.
-	/// </remarks>
-	public static void rename(string path, string newName, FIfExists ifExists = FIfExists.Fail) {
-		_FileOperation(_FileOp.Rename, false, path, newName, ifExists);
-	}
-	
-	/// <summary>
-	/// Moves (changes path of) file or directory.
-	/// </summary>
-	/// <param name="path">Full path.</param>
-	/// <param name="newPath">
-	/// New full path.
-	/// <para>NOTE: It is not the new parent directory. See <see cref="moveTo"/>.</para>
-	/// </param>
-	/// <param name="ifExists"></param>
-	/// <exception cref="ArgumentException"><i>path</i> or <i>newPath</i> is not full path (see <see cref="Path2.IsFullPath"/>).</exception>
-	/// <exception cref="FileNotFoundException"><i>path</i> not found.</exception>
-	/// <exception cref="AuException">Failed.</exception>
-	/// <remarks>
-	/// In most cases uses API <ms>MoveFileEx</ms>. It's fast, because don't need to copy files.
-	/// In these cases copies/deletes: destination is on another drive; need to merge directories.
-	/// When need to copy, does not copy security properties; sets default.
-	/// Creates the destination directory if does not exist (see <see cref="createDirectory"/>).
-	/// If <i>path</i> and <i>newPath</i> share the same parent directory, just renames the file.
-	/// </remarks>
-	public static void move(string path, string newPath, FIfExists ifExists = FIfExists.Fail) {
-		_FileOperation(_FileOp.Move, false, path, newPath, ifExists);
-	}
-	
-	/// <summary>
-	/// Moves file or directory into another directory.
-	/// </summary>
-	/// <param name="path">Full path.</param>
-	/// <param name="newDirectory">Full path of the new parent directory.</param>
-	/// <param name="ifExists"></param>
-	/// <exception cref="ArgumentException">
-	/// - <i>path</i> or <i>newDirectory</i> is not full path (see <see cref="Path2.IsFullPath"/>).
-	/// - <i>path</i> is drive.
-	/// </exception>
-	/// <exception cref="FileNotFoundException"><i>path</i> not found.</exception>
-	/// <exception cref="AuException">Failed.</exception>
-	/// <remarks>
-	/// In most cases uses API <ms>MoveFileEx</ms>. It's fast, because don't need to copy files.
-	/// In these cases copies/deletes: destination is on another drive; need to merge directories.
-	/// When need to copy, does not copy security properties; sets default.
-	/// Creates the destination directory if does not exist (see <see cref="createDirectory"/>).
-	/// </remarks>
-	public static void moveTo(string path, string newDirectory, FIfExists ifExists = FIfExists.Fail) {
-		_FileOperation(_FileOp.Move, true, path, newDirectory, ifExists);
-	}
-	
-	/// <summary>
-	/// Copies file or directory.
-	/// </summary>
-	/// <param name="path">Full path.</param>
-	/// <param name="newPath">
-	/// Full path of the destination.
-	/// <para>NOTE: It is not the new parent directory. See <see cref="copyTo"/>.</para>
-	/// </param>
-	/// <param name="ifExists"></param>
-	/// <param name="copyFlags">Options used when copying a directory.</param>
-	/// <param name="filter"><inheritdoc cref="list" path="/param[@name='filter']/node()"/></param>
-	/// <exception cref="ArgumentException"><i>path</i> or <i>newPath</i> is not full path (see <see cref="Path2.IsFullPath"/>).</exception>
-	/// <exception cref="FileNotFoundException"><i>path</i> not found.</exception>
-	/// <exception cref="AuException">Failed.</exception>
-	/// <remarks>
-	/// Uses API <ms>CopyFileEx</ms> and <ms>CreateDirectoryEx</ms>.
-	/// On Windows 7 does not copy security properties; sets default.
-	/// Does not copy symbolic links (silently skips, no exception) if this process is not running as administrator.
-	/// Creates the destination directory if does not exist (see <see cref="createDirectory"/>).
-	/// </remarks>
-	public static void copy(string path, string newPath, FIfExists ifExists = FIfExists.Fail, FCFlags copyFlags = 0, PathFilter filter = null) {
-		_FileOperation(_FileOp.Copy, false, path, newPath, ifExists, new(copyFlags, filter));
-	}
-	
-	/// <summary>
-	/// Copies file or directory into another directory.
-	/// </summary>
-	/// <param name="newDirectory">Full path of the new parent directory.</param>
-	/// <exception cref="ArgumentException">
-	/// - <i>path</i> or <i>newDirectory</i> is not full path (see <see cref="Path2.IsFullPath"/>).
-	/// - <i>path</i> is drive.
-	/// </exception>
-	/// <exception cref="FileNotFoundException"><i>path</i> not found.</exception>
-	/// <exception cref="AuException">Failed.</exception>
-	/// <inheritdoc cref="copy"/>
-	public static void copyTo(string path, string newDirectory, FIfExists ifExists = FIfExists.Fail, FCFlags copyFlags = 0, PathFilter filter = null) {
-		_FileOperation(_FileOp.Copy, true, path, newDirectory, ifExists, new(copyFlags, filter));
-	}
-	
-	#region deprecated
-	/// <inheritdoc cref="copy"/>
-	[EditorBrowsable(EditorBrowsableState.Never)]
-	[OverloadResolutionPriority(-1)]
-	public static void copy(string path, string newPath, FIfExists ifExists = FIfExists.Fail,
-		FCFlags copyFlags = 0, Func<FEFile, bool> fileFilter = null, Func<FEFile, int> dirFilter = null
-		) {
-		_FileOperation(_FileOp.Copy, false, path, newPath, ifExists, new(copyFlags, null, (fileFilter, dirFilter)));
-	}
-	
-	/// <inheritdoc cref="copyTo"/>
-	[EditorBrowsable(EditorBrowsableState.Never)]
-	[OverloadResolutionPriority(-1)]
-	public static void copyTo(string path, string newDirectory, FIfExists ifExists = FIfExists.Fail,
-		FCFlags copyFlags = 0, Func<FEFile, bool> fileFilter = null, Func<FEFile, int> dirFilter = null
-		) {
-		_FileOperation(_FileOp.Copy, true, path, newDirectory, ifExists, new(copyFlags, null, (fileFilter, dirFilter)));
-	}
-	#endregion
+	#region delete
 	
 	/// <summary>
 	/// Deletes file or directory if exists.
@@ -683,6 +221,7 @@ public static partial class filesystem {
 	/// <exception cref="AuException">Failed.</exception>
 	/// <remarks>
 	/// Does nothing if it does not exist (no exception).
+	/// If link (symbolic link, junction etc), deletes the link, not the target. //TODO: test shell
 	/// If directory, also deletes all its files and subdirectories. If fails to delete some, tries to delete as many as possible.
 	/// Deletes read-only files too.
 	/// Does not show any message boxes etc (confirmation, error, UAC consent, progress).
@@ -704,7 +243,6 @@ public static partial class filesystem {
 	/// <exception cref="ArgumentException"><i>path</i> is not full path (see <see cref="Path2.IsFullPath"/>).</exception>
 	/// <exception cref="AggregateException">Failed to delete all or some items. The exception object contains one <see cref="AuException"/> for each failed-to-delete item.</exception>
 	/// <remarks>
-	/// This overload is faster when using Recycle Bin.
 	/// If fails to delete some items specified in the list, deletes as many as possible.
 	/// </remarks>
 	public static bool? delete(IEnumerable<string> paths, FDFlags flags = 0) {
@@ -712,7 +250,7 @@ public static partial class filesystem {
 			var a = new List<string>();
 			foreach (var v in paths) {
 				var s = _PreparePath(v);
-				if (exists(s, true)) a.Add(s);
+				if (exists(s)) a.Add(s);
 			}
 			if (a.Count == 0) return null;
 			if (_DeleteShell(null, true, a)) return true;
@@ -744,11 +282,13 @@ public static partial class filesystem {
 	/// note: path must be normalized.
 	/// </summary>
 	static bool? _Delete(string path, FDFlags flags = 0) {
+		Debug.Assert(!Path2.NeedLongPathPrefix_(path));
+		
 		bool canFail = flags.Has(FDFlags.CanFail);
 		
-		var type = ExistsAs_(path, true);
-		if (type == FileIs_.NotFound) return null;
-		if (type == FileIs_.AccessDenied) return canFail ? false : throw new AuException(0, $"*delete '{path}'");
+		FAttr attr = exists(path);
+		if (!attr.Exists) return null;
+		if (attr.Unknown) return canFail ? false : throw new AuException(0, $"*delete: '{path}'.");
 		
 		if (flags.Has(FDFlags.RecycleBin)) {
 			if (_DeleteShell(path, true)) return true;
@@ -757,13 +297,14 @@ public static partial class filesystem {
 		}
 		
 		int ec = 0;
-		if (type == FileIs_.Directory) {
+		if (attr.Directory && !attr.IsLink) {
 			var a = list(path, null, FLFlags.Recurse | FLFlags.IgnoreInaccessible).All;
 			//print.it(a);
 			for (int i = a.Length; --i >= 0;) { //directories always are before their files, and will be empty when deleting in reverse
 				var f = a[i];
-				if (f.Attributes.Has(FileAttributes.ReadOnly)) Api.SetFileAttributes(f, f.Attributes & ~FileAttributes.ReadOnly);
-				_DeleteL(f, f.IsDirectory, canFail); //delete as many as possible
+				var path2 = f.LongPath_;
+				if (f.Attributes.Has(FileAttributes.ReadOnly)) Api.SetFileAttributes(path2, f.Attributes & ~FileAttributes.ReadOnly);
+				_DeleteL(path2, f.IsDirectory, canFail); //delete as many as possible
 			}
 			ec = _DeleteL(path, true, canFail);
 			if (ec == 0) {
@@ -777,11 +318,11 @@ public static partial class filesystem {
 				if (_DeleteShell(path, false)) return true;
 			}
 		} else {
-			ec = _DeleteL(path, type == FileIs_.NtfsLinkDirectory, canFail);
+			ec = _DeleteL(path, attr.Directory, canFail);
 			if (ec == 0) return true;
 		}
 		
-		if (exists(path, true)) return canFail ? false : throw new AuException(ec, $"*delete '{path}'");
+		if (exists(path)) return canFail ? false : throw new AuException(ec, $"*delete: '{path}'.");
 		return true;
 		
 		//info:
@@ -793,6 +334,8 @@ public static partial class filesystem {
 	}
 	
 	static int _DeleteL(string path, bool dir, bool canFail = false) {
+		Debug.Assert(!Path2.NeedLongPathPrefix_(path));
+		
 		//print.it(dir, path);
 		if (dir ? Api.RemoveDirectory(path) : Api.DeleteFile(path)) return 0;
 		var ec = lastError.code;
@@ -804,10 +347,10 @@ public static partial class filesystem {
 			}
 		}
 		if (!canFail) {
-			for (int i = 1; (ec is Api.ERROR_SHARING_VIOLATION or Api.ERROR_LOCK_VIOLATION or Api.ERROR_DIR_NOT_EMPTY) && i <= 50; i++) {
+			for (int i = 1; (ec is Api.ERROR_SHARING_VIOLATION or Api.ERROR_LOCK_VIOLATION or Api.ERROR_DIR_NOT_EMPTY) && i <= 12; i++) {
 				//ERROR_DIR_NOT_EMPTY: see comments above about Explorer. Also fails in other cases, eg when a file was opened in a web browser.
 				Debug_.PrintIf(i > 1, (ec == Api.ERROR_DIR_NOT_EMPTY ? "ERROR_DIR_NOT_EMPTY when empty. Retry " : "ERROR_SHARING_VIOLATION. Retry ") + i.ToString());
-				Thread.Sleep(15);
+				Thread.Sleep(i * 10);
 				if (dir ? Api.RemoveDirectory(path) : Api.DeleteFile(path)) return 0;
 				ec = lastError.code;
 			}
@@ -823,8 +366,9 @@ public static partial class filesystem {
 	}
 	
 	static bool _DeleteShell(string path, bool recycle, List<string> a = null) {
-		if (a != null) path = string.Join("\0", a);
-		if (wildex.hasWildcardChars(path)) throw new ArgumentException("*? not supported.");
+		if (a != null) path = string.Join("\0", a.Select(o => _PrepareShortPath(o)));
+		else path = _PrepareShortPath(path);
+		
 		var x = new Api.SHFILEOPSTRUCT() { wFunc = Api.FO_DELETE };
 		uint f = Api.FOF_NO_UI | Api.FOF_NORECURSION; //info: FOF_NO_UI includes 4 flags - noerrorui, silent, noconfirm, noconfirmmkdir
 		if (recycle) f |= Api.FOF_ALLOWUNDO; else f |= Api.FOF_NO_CONNECTED_ELEMENTS;
@@ -846,9 +390,9 @@ public static partial class filesystem {
 		//if(r != 0) return false; //after all, I don't trust this too
 		//in some cases API returns 0 but does not delete. For example when path too long.
 		if (a == null) {
-			if (exists(path, true)) return false;
+			if (exists(path)) return false;
 		} else {
-			foreach (var v in a) if (exists(v, true)) return false;
+			foreach (var v in a) if (exists(v)) return false;
 		}
 		return true;
 		
@@ -857,6 +401,16 @@ public static partial class filesystem {
 		//Unsuccessfully tried to add flag 'if cannot use Recycle Bin, show a Yes|No message box and delete or fail'.
 		//	FOF_WANTNUKEWARNING does not work as it should, eg is ignored when the file is in a flash drive.
 		//	It works only without FOF_NOCONFIRMATION, but then always shows confirmation if not disabled in RB Properties.
+		
+		static string _PrepareShortPath(string s) {
+			s = Path2.RemoveLongPathPrefix(s);
+			//if (s.Length > Path2.MaxSafeFilePathLength) {
+			//	//tested GetShortPathName. Deleting works (tested only on Win11), but moving fails anyway. Also short filenames unavailable on ReFS etc.
+			//	//	Another workaround - create a junction. Not tested.
+			//}
+			if (wildex.hasWildcardChars(s)) throw new ArgumentException("*? not supported.");
+			return s;
+		}
 	}
 	
 	/// <summary>
@@ -865,13 +419,13 @@ public static partial class filesystem {
 	/// </summary>
 	/// <returns><c>true</c> if created new directory, <c>false</c> if the directory already exists. Throws exception if failed.</returns>
 	/// <param name="path">Path of new directory.</param>
-	/// <param name="templateDirectory">Optional path of a template directory from which to copy some properties. See API <ms>CreateDirectoryEx</ms>.</param>
+	/// <param name="templateDirectory">Optional path of a template directory from which to copy some properties. See API <ms>CreateDirectoryEx</ms>. Ignored if it's a reparse point.</param>
 	/// <exception cref="ArgumentException">Not full path.</exception>
 	/// <exception cref="AuException">Failed.</exception>
 	/// <remarks>
 	/// If the directory already exists, this function does nothing, and returns <c>false</c>.
-	/// Else, at first it creates missing parent/ancestor directories, then creates the specified directory.
-	/// To create the specified directory, calls API <ms>CreateDirectory</ms> or <ms>CreateDirectoryEx</ms> (if <i>templateDirectory</i> is not <c>null</c>).
+	/// Else it creates missing parent/ancestor directories and the specified directory.
+	/// To create the specified directory, calls API <ms>CreateDirectory</ms> or <ms>CreateDirectoryEx</ms> (if <i>templateDirectory</i> is not <c>null</c> and it's not a reparse point).
 	/// </remarks>
 	public static bool createDirectory(string path, string templateDirectory = null) {
 		return _CreateDirectory(path, templateDirectory: templateDirectory);
@@ -914,7 +468,7 @@ public static partial class filesystem {
 	/// <returns>true if created, false if exists.</returns>
 	/// <exception cref="AuException"></exception>
 	static bool _CreateDirectory(string path, bool pathIsPrepared = false, string templateDirectory = null, bool templatePathIsPrepared = false) {
-		if (exists(path, pathIsPrepared).Directory) return false;
+		if (exists(path).Directory) return false;
 		if (!pathIsPrepared) path = _PreparePath(path);
 		if (templateDirectory != null && !templatePathIsPrepared) templateDirectory = _PreparePath(templateDirectory);
 		
@@ -924,7 +478,7 @@ public static partial class filesystem {
 			stack.Push(s);
 			s = _RemoveFilename(s, true);
 			if (s == null) throw new AuException($@"*create directory '{path}'. Drive not found.");
-		} while (!exists(s, true).Directory);
+		} while (!exists(s).Directory);
 		
 		while (stack.Count > 0) {
 			_CreateDirectoryLL(stack.Pop(), stack.Count == 0 ? templateDirectory : null);
@@ -945,7 +499,7 @@ public static partial class filesystem {
 		Stack<(string, string)> stack = null;
 		while (maxLevels-- > 0) {
 			path2 = _RemoveFilename(path2, true);
-			if (exists(path2, true).Directory) break;
+			if (exists(path2).Directory) break;
 			path1 = _RemoveFilename(path1, true);
 			(stack ??= []).Push((path2, path1));
 		}
@@ -957,65 +511,38 @@ public static partial class filesystem {
 	}
 	
 	/// <summary>
-	/// Calls <c>CreateDirectoryEx</c> if <i>templateDirectory</i> not null.
-	/// Calls <c>CreateDirectory</c> if <i>templateDirectory</i> null or if <c>CreateDirectoryEx</c> fails.
-	/// Does not do anything else (preparing paths, create missing ancestors, checking whether already exists).
+	/// Calls <c>CreateDirectoryEx</c> if <i>templateDirectory</i> not null and exists not as reparse point.
+	/// Calls <c>CreateDirectory</c> if <c>CreateDirectoryEx</c> failed or not called.
+	/// Does not do anything else (prepare paths, create missing ancestors, check whether already exists).
 	/// </summary>
-	/// <exception cref="AuException">Failed, and last error is not <c>ERROR_ALREADY_EXISTS</c>.</exception>
+	/// <exception cref="AuException">Failed.</exception>
 	static bool _CreateDirectoryLL(string path, string templateDirectory = null, bool noException = false) {
-		int retry = 0;
-		g1:
-		if (templateDirectory != null) if (Api.CreateDirectoryEx(templateDirectory, path, default) || lastError.code == Api.ERROR_ALREADY_EXISTS) return true;
-		if (Api.CreateDirectory(path, default) || lastError.code == Api.ERROR_ALREADY_EXISTS) return true;
+		//if (exists(path, true).Directory) return true; //no, callers call this func only if does not exist, or the code below checks it
 		
-		if (lastError.code == Api.ERROR_ACCESS_DENIED && ++retry < 5) { Thread.Sleep(15); goto g1; } //sometimes access denied briefly, eg immediately after deleting the folder while its parent is open in Explorer. Now could not reproduce on Win10.
-		if (!noException) throw new AuException(0, $@"*create directory '{path}'");
-		return false;
-	}
-	
-	/// <summary>
-	/// The same as <c>Path2.Normalize(path)</c>.
-	/// Expands environment variables, throws <c>ArgumentException</c> if not full path, normalizes, etc.
-	/// </summary>
-	/// <exception cref="ArgumentException">Not full path.</exception>
-	static string _PreparePath(string path) {
-		if (!Path2.IsFullPathExpand(ref path)) throw new ArgumentException($"Not full path: '{path}'.");
-		return Path2.NormalizeFullPath_(path, noExpandEV: true);
-	}
-	
-	/// <summary>
-	/// Finds filename, eg <c>@"b.txt"</c> in <c>@"c:\a\b.txt"</c>.
-	/// </summary>
-	/// <exception cref="ArgumentException"><c>'\\'</c> not found or is at the end. If <i>noException</i>, instead returns -1.</exception>
-	static int _FindFilename(string path, bool noException = false) {
-		int R = path.FindLastAny(@"\/");
-		if (R < 0 || R == path.Length - 1) {
-			if (noException) return -1;
-			throw new ArgumentException($"No filename in path: '{path}'.");
+		for (int i = 0; i < 5; i++) {
+			if (i > 0) Thread.Sleep(i * 10);
+			
+			if (templateDirectory != null && Api.GetFileAttributes(templateDirectory, out var attr) && !attr.Has(FileAttributes.ReparsePoint)) {
+				if (Api.CreateDirectoryEx(templateDirectory, path)) return true;
+			}
+			if (Api.CreateDirectory(path)) return true;
+			
+			int ec = lastError.code;
+			if (ec == Api.ERROR_ALREADY_EXISTS) {
+				if (exists(path).Directory) return true;
+				lastError.code = ec;
+			}
+			
+			if (ec != Api.ERROR_ACCESS_DENIED) break;
 		}
-		return R + 1;
+		
+		if (noException) return false;
+		throw new AuException(0, $@"*create directory '{path}'");
 	}
 	
-	/// <summary>
-	/// Removes filename, eg <c>@"c:\a\b.txt"</c> -> <c>@"c:\a"</c>.
-	/// </summary>
-	/// <exception cref="ArgumentException"><c>'\\'</c> not found or is at the end. If <i>noException</i>, instead returns <c>null</c>.</exception>
-	static string _RemoveFilename(string path, bool noException = false) {
-		int i = _FindFilename(path, noException); if (i < 0) return null;
-		return path[..--i];
-	}
-	
-	/// <summary>
-	/// Gets filename, eg <c>@"c:\a\b.txt"</c> -> <c>@"b.txt"</c>.
-	/// </summary>
-	/// <exception cref="ArgumentException"><c>'\\'</c> not found or is at the end. If <i>noException</i>, instead returns <c>null</c>.</exception>
-	static string _GetFilename(string path, bool noException = false) {
-		int i = _FindFilename(path, noException); if (i < 0) return null;
-		return path[i..];
-	}
 	#endregion
 	
-	#region load, save
+	#region load, save, wait locked
 	
 	/// <summary>
 	/// This function can be used to safely open a file that may be temporarily locked (used by another process or thread). Waits while the file is locked.
@@ -1116,7 +643,7 @@ public static partial class filesystem {
 		file = Path2.NormalizeMinimally_(file);
 		if (ms != 0) {
 			double t = ms > 0 ? ms / 1000d : ms == -1 ? 0d : throw new ArgumentOutOfRangeException();
-			wait.until(t, () => exists(file, useRawPath: true));
+			wait.until(t, () => exists(file));
 		}
 		return file;
 	}
@@ -1254,7 +781,7 @@ public static partial class filesystem {
 		w = new _LockedWaiter(lockedWaitMS);
 		g2:
 		string es = null;
-		if (exists(file, true).File) {
+		if (exists(file).File) {
 			if (!Api.ReplaceFile(file, temp, back, 6)) es = "save"; //random ERROR_UNABLE_TO_REMOVE_REPLACED; _LockedWaiter knows it
 			else if (backup) more.notifyShell(SCNEvent.RENAMEITEM, temp, file); //without it Explorer shows 2 files with filename of temp
 			else if (!Api.DeleteFile(back)) Debug_.PrintNativeError(); //maybe should wait/retry if failed, but never noticed
@@ -1266,6 +793,53 @@ public static partial class filesystem {
 			if (w.ExceptionFilter(ec)) { w.Sleep(); goto g2; }
 			throw new IOException($"Failed to {es} file '{file}'. {lastError.messageFor(ec)}", ec);
 		}
+	}
+	
+	#endregion
+	
+	#region util
+	
+	/// <summary>
+	/// The same as <c>Path2.Normalize(path)</c>.
+	/// Expands environment variables, throws <c>ArgumentException</c> if not full path, normalizes, etc.
+	/// </summary>
+	/// <exception cref="ArgumentException">Not full path.</exception>
+	static string _PreparePath(string path) {
+		if (!Path2.IsFullPathExpand(ref path)) throw new ArgumentException($"Not full path: '{path}'.");
+		return Path2.NormalizeFullPath_(path, noExpandEV: true);
+		//TODO: maybe don't expand DOS path. It's expensive and can make long path that is not supported by shell API.
+		//	Also then review all usages of _PreparePath, Path2.Normalize, Path2.NormalizeFullPath_.
+	}
+	
+	/// <summary>
+	/// Finds filename, eg <c>@"b.txt"</c> in <c>@"c:\a\b.txt"</c>.
+	/// </summary>
+	/// <exception cref="ArgumentException"><c>'\\'</c> not found or is at the end. If <i>noException</i>, instead returns -1.</exception>
+	static int _FindFilename(string path, bool noException = false) {
+		int R = path.FindLastAny(@"\/");
+		if (R < 0 || R == path.Length - 1) {
+			if (noException) return -1;
+			throw new ArgumentException($"No filename in path: '{path}'.");
+		}
+		return R + 1;
+	}
+	
+	/// <summary>
+	/// Removes filename, eg <c>@"c:\a\b.txt"</c> -> <c>@"c:\a"</c>.
+	/// </summary>
+	/// <exception cref="ArgumentException"><c>'\\'</c> not found or is at the end. If <i>noException</i>, instead returns <c>null</c>.</exception>
+	static string _RemoveFilename(string path, bool noException = false) {
+		int i = _FindFilename(path, noException); if (i < 0) return null;
+		return path[..--i];
+	}
+	
+	/// <summary>
+	/// Gets filename, eg <c>@"c:\a\b.txt"</c> -> <c>@"b.txt"</c>.
+	/// </summary>
+	/// <exception cref="ArgumentException"><c>'\\'</c> not found or is at the end. If <i>noException</i>, instead returns <c>null</c>.</exception>
+	static string _GetFilename(string path, bool noException = false) {
+		int i = _FindFilename(path, noException); if (i < 0) return null;
+		return path[i..];
 	}
 	
 	#endregion

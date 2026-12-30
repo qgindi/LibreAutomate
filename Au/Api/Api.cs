@@ -1437,7 +1437,30 @@ static unsafe partial class Api {
 		
 		public bool IsDirectory => Attributes.Has(FileAttributes.Directory);
 		
-		public bool IsLink => Attributes.Has(FileAttributes.ReparsePoint) && 0 != (EaSize & 0x20000000);
+		/// <summary>
+		/// Returns <c>true</c> if this is a link (symlink, mount point, etc).
+		/// Returns <c>null</c> if can't determine. Then call <see cref="IsLink2"/>.
+		/// </summary>
+		public bool? IsLink {
+			get {
+				if (!Attributes.Has(FileAttributes.ReparsePoint)) return false;
+				if (EaSize != 0) return 0 != (EaSize & 0x20000000);
+				return null;
+			}
+		}
+		
+		/// <summary>
+		/// Call this if <see cref="IsLink"/> returned <c>null</c>.
+		/// </summary>
+		/// <param name="path">Full path of the file whose info this is.</param>
+		/// <remarks>
+		/// Calls <see cref="FileInfo_.IsLink"/>.
+		/// Next time <c>IsLink</c> will not fail.
+		/// </remarks>
+		public bool IsLink2(string path) {
+			Debug.Assert(Attributes.Has(FileAttributes.ReparsePoint) && EaSize == 0);
+			return FileInfo_.IsLink(path, out EaSize);
+		}
 	}
 	
 	[DllImport("ntdll.dll")]

@@ -206,7 +206,7 @@ static partial class CompilerUtil {
 	}
 	
 	public static void CopyFileIfNeed(string sFrom, string sTo) {
-		if (filesystem.GetProp_(sTo, out var p2) && filesystem.GetProp_(sFrom, out var p1) && p2 == p1) return;
+		if (FileInfo_.GetProps(sTo, out var p2) && FileInfo_.GetProps(sFrom, out var p1) && p2 == p1) return;
 		filesystem.copy(sFrom, sTo, FIfExists.Delete);
 	}
 	
@@ -351,7 +351,7 @@ static partial class CompilerUtil {
 	static regexp s_rx1;
 	
 	public static void DeleteExeFile(string programPath) {
-		if (filesystem.exists(programPath, useRawPath: true) && !Api.DeleteFile(programPath)) {
+		if (filesystem.exists(programPath) && !Api.DeleteFile(programPath)) {
 			var a = process.getProcessIds(programPath, fullPath: true);
 			if (a.Any()) {
 				//if (!dialog.showYesNo("End process?", $"Need to delete this program file, but the program is running.\n\n{programPath}", owner: App.Hmain)) return;

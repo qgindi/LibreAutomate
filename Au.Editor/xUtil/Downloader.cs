@@ -23,7 +23,7 @@ sealed class Downloader : IDisposable {
 		_dirExtract = null;
 		_deleteOldFiles = false;
 		try {
-			if (filesystem.exists(dirExtract, true).Directory) {
+			if (filesystem.exists(dirExtract).Directory) {
 				using (File.Create(dirExtract + @"\~", 0, FileOptions.DeleteOnClose)) { } //can create files there?
 				_deleteOldFiles = true;
 			} else {
@@ -96,5 +96,5 @@ sealed class Downloader : IDisposable {
 	/// Returns <c>true</c> if <see cref="DownloadAndExtract"/> was killed during the "delete existing files and extract" operation. Ie the directory content is invalid.
 	/// </summary>
 	/// <param name="dirExtract">The same directory as used with <b>DownloadAndExtract</b>.</param>
-	public static bool IsDirectoryInvalid(string dirExtract) => filesystem.exists(dirExtract + c_sentinel, true);
+	public static bool IsDirectoryInvalid(string dirExtract) => filesystem.exists(dirExtract + c_sentinel);
 }

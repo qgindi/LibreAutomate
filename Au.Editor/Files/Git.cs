@@ -328,7 +328,8 @@ This tool modifies only the .git folder, not workspace files.
 		static void _Gc() {
 			//something adds readonly attribute to many dirs in .git/objects. Then git gc cannot delete them.
 			foreach (var v in filesystem.list(_dir + @"\.git\objects").Directories) {
-				if (v.Attributes.Has(FileAttributes.ReadOnly)) Api.SetFileAttributes(v.Path, v.Attributes & ~FileAttributes.ReadOnly);
+				if (v.Attributes.Has(FileAttributes.ReadOnly))
+					Api.SetFileAttributes(v.LongPath_, v.Attributes & ~FileAttributes.ReadOnly);
 			}
 			git("reflog expire --all --expire=now"); //need after deleting old commits, else does not make smaller
 			git("gc --aggressive --prune=now");

@@ -468,7 +468,7 @@ partial class Compiler {
 							if (dr2?.ContainsKey(an) ?? false) continue;
 							dir ??= Path2.GetDirectory(path, withSeparator: true);
 							var path2 = dir + an + ".dll";
-							if (!filesystem.exists(path2, useRawPath: true).File) continue;
+							if (!filesystem.exists(path2).File) continue;
 							(dr2 ??= new()).Add(an, path2);
 							_Deps(path2);
 						}

@@ -579,7 +579,7 @@ Articles are separated by `--- Article kind: KIND ---` lines, where KIND is one 
 	static bool _FavoritesLoad(out csvTable csv) {
 		csv = null;
 		Panels.Editor.SyncEditorTextIfFileIs(_favoritesFile, true);
-		if (!filesystem.exists(_favoritesFile, true).File) return false;
+		if (!filesystem.exists(_favoritesFile).File) return false;
 		try { csv = csvTable.load(_favoritesFile); }
 		catch (Exception ex) { print.warning(ex); return false; }
 		if (csv.ColumnCount < 2) { csv = null; return false; }

@@ -581,13 +581,13 @@ partial class FileNode : TreeBase<FileNode>, ITreeViewItem {
 	
 	//called when SciDoc loaded or saved the file
 	internal void _UpdateFileModTime() {
-		filesystem.GetTime_(FilePath, out _fileModTime);
+		FileInfo_.GetWriteTime(FilePath, out _fileModTime);
 	}
 	
 	internal void _CheckModifiedExternally(SciCode doc) {
 		if (doc.EIsBinary) return;
 		Debug_.PrintIf(_fileModTime == 0);
-		if (!filesystem.GetTime_(FilePath, out var t) || t == _fileModTime) return;
+		if (!FileInfo_.GetWriteTime(FilePath, out var t) || t == _fileModTime) return;
 		_fileModTime = t;
 		doc.EFileModifiedExternally_(); //calls GetFileText
 	}
@@ -986,7 +986,7 @@ partial class FileNode : TreeBase<FileNode>, ITreeViewItem {
 		public static string FilePathReal(ETempl templ, bool? user = null) {
 			bool u = user ?? ((ETempl)App.Settings.templ_use).Has(templ);
 			var file = FilePathRaw(templ, u);
-			if (u && !filesystem.exists(file, true)) file = FilePathRaw(templ, false);
+			if (u && !filesystem.exists(file)) file = FilePathRaw(templ, false);
 			return file;
 		}
 		
@@ -1011,7 +1011,7 @@ partial class FileNode : TreeBase<FileNode>, ITreeViewItem {
 		/// <param name="template">null or relative path of template in Templates\files. Case-insensitive.</param>
 		public static XElement LoadXml(string template = null) {
 			//load files.xml first time, or reload if file modified
-			filesystem.GetTime_(s_xmlFilePath, out var time);
+			FileInfo_.GetWriteTime(s_xmlFilePath, out var time);
 			if (s_xml == null || time != s_xmlFileTime) {
 				s_xml = XmlUtil.LoadElem(s_xmlFilePath);
 				s_xmlFileTime = time;

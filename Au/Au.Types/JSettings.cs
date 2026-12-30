@@ -70,7 +70,7 @@ public abstract record class JSettings : IDisposable {
 		
 		JSettings R = null;
 		file = Path2.Normalize(file);
-		if (filesystem.exists(file, true)) {
+		if (filesystem.exists(file)) {
 			try {
 				if (useDefault) {
 					filesystem.delete(file);
@@ -323,7 +323,7 @@ public abstract record class JSettings : IDisposable {
 			}
 			
 			try {
-				if (filesystem.exists(_file, true)) {
+				if (filesystem.exists(_file)) {
 					var b = filesystem.loadBytes(_file);
 					R = JsonSerializer.Deserialize(b, GetType(), _jsOpt) as JSettings;
 					R._loadedFile = true;

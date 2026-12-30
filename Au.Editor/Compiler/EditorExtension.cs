@@ -169,7 +169,7 @@ public static class EditorExtension {
 		
 		[MethodImpl(MethodImplOptions.NoInlining)]
 		public (Assembly asm, bool loaded) Find(string asmFile) {
-			if (filesystem.GetTime_(asmFile, out var time)) {
+			if (FileInfo_.GetWriteTime(asmFile, out var time)) {
 				_fileTime = time;
 				if (_d.TryGetValue(asmFile, out var x)) {
 					bool modified = x.time != _fileTime;

@@ -82,15 +82,17 @@ public static unsafe class Path2 {
 	public static bool IsFullPath(RStr path, bool orEnvVar = false) {
 		int len = path.Length;
 		if (len >= 2) {
-			if (path[1] == ':' && path[0].IsAsciiAlpha()) {
-				return len == 2 || IsSepChar_(path[2]);
+			if (path[1] == ':' && Char.IsAsciiLetter(path[0])) {
+				return len == 2 || path[2] is '\\' or '/';
 				//info: returns false if eg "c:abc" which means "abc" in current directory of drive "c:"
 			}
 			switch (path[0]) {
-			case '\\' or '/':
-				return IsSepChar_(path[1]);
-			case '%' when orEnvVar:
-				return path[1..].IndexOf('%') > 1;
+			case '\\':
+				return path[1] is '\\' or '/' or '?'; // \\network or \\?\path or \??\path
+			case '/':
+				return path[1] is '/' or '\\';
+			case '%':
+				return orEnvVar && path.Slice(1).IndexOf('%') > 1;
 			}
 		}
 		return false;
@@ -250,13 +252,14 @@ public static unsafe class Path2 {
 	/// Returns <c>true</c> if character <c>c is '\\' or '/'</c>.
 	/// </summary>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	internal static bool IsSepChar_(char c) { return c is '\\' or '/'; }
+	internal static bool IsSepChar_(char c) => c is '\\' or '/';
 	
 	/// <summary>
 	/// Returns <c>true</c> if <i>s</i> starts with two directory separator characters.
 	/// </summary>
 	/// <param name="s">Can be <c>null</c>.</param>
-	internal static bool StartsWithTwoSep_(string s) => s.Lenn() >= 2 && IsSepChar_(s[0]) && IsSepChar_(s[1]);
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	internal static bool StartsWithTwoSep_(string s) => s is ['\\' or '/', '\\' or '/', ..];
 	
 	///// <summary>
 	///// Returns <c>true</c> if ends with <c>'\\'</c> or <c>'/'</c>.
@@ -293,10 +296,9 @@ public static unsafe class Path2 {
 	/// 3. If <i>path</i> is not full path, and <i>defaultParentDirectory</i> is not <c>null</c>/<c>""</c>, combines <i>path</i> with <c>Path2.Expand(defaultParentDirectory)</c>.
 	/// 4. If <i>path</i> is not full path, throws exception.
 	/// 5. If <i>path</i> is like <c>"C:"</c> makes like <c>"C:\"</c>.
-	/// 6. Calls API <ms>GetFullPathName</ms>. It replaces <c>'/'</c> with <c>'\\'</c>, replaces multiple <c>'\\'</c> with single (where need), processes <c>@"\.."</c> etc, trims spaces, etc.
+	/// 6. Calls API <ms>GetFullPathName</ms> (unless prefixed). It replaces <c>'/'</c> with <c>'\\'</c>, replaces multiple <c>'\\'</c> with single (where need), processes <c>@"\.."</c> etc, trims spaces, etc.
 	/// 7. If no flag <c>DontExpandDosPath</c>, if <i>path</i> looks like a short DOS path version (contains <c>'~'</c> etc), calls API <ms>GetLongPathName</ms>. It converts short DOS path to normal path, if possible, for example <c>@"c:\progra~1"</c> to <c>@"c:\program files"</c>. It is slow. It converts path only if the file exists.
-	/// 8. If no flag <c>DontRemoveEndSeparator</c>, and string ends with <c>'\\'</c> character, and length > 4, removes the <c>'\\'</c>, unless then it would be a path to an existing file (not directory).
-	/// 9. If no flag <c>DontPrefixLongPath</c>, calls <see cref="PrefixLongPathIfNeed"/>, which adds <c>@"\\?\"</c> etc prefix if path is very long.
+	/// 8. If no flag <c>DontPrefixLongPath</c>, calls <see cref="PrefixLongPathIfNeed"/>, which adds <c>@"\\?\"</c> etc prefix if path is very long.
 	/// 
 	/// Similar to <see cref="Path.GetFullPath"/>. Main differences: this function expands environment variables, does not support relative paths (unless used <i>defaultParentDirectory</i>), trims <c>'\\'</c> at the end if need.
 	/// </remarks>
@@ -317,73 +319,68 @@ public static unsafe class Path2 {
 	/// <summary>
 	/// Same as <see cref="Normalize"/>, but skips full-path checking.
 	/// <i>s</i> should be full path. If not full and not <c>null</c>/<c>""</c>, combines with current directory.
+	/// Supports flags: <c>DontExpandDosPath</c>, <c>DontPrefixLongPath</c>.
 	/// </summary>
 	internal static string NormalizeFullPath_(string s, PNFlags flags = 0, bool noExpandEV = false) {
 		if (!s.NE()) {
-			if (!noExpandEV) s = Expand(s);
+			if (s[0] == '%' && !noExpandEV) s = Expand(s);
+			
 			Debug_.PrintIf(IsShellPathOrUri_(s), s);
 			
-			s = _AddSepToDrive(s); //API would append current directory
+			if (s[^1] == ':') s = _AddSepToDrive(s); //API would append current directory
 			
 			//note: although slower, call GetFullPathName always, not just when contains @"..\" etc.
 			//	Because it does many things (see Normalize doc), not all documented.
-			//	We still ~2 times faster than Path.GetFullPath (tested before Core).
-			Api.GetFullPathName(s, out s);
+			if (!_HasLongPathPrefix(s)) Api.GetFullPathName(s, out s);
 			
-			if (0 == (flags & PNFlags.DontExpandDosPath) && IsPossiblyDos_(s)) s = ExpandDosPath_(s);
+			if (!flags.Has(PNFlags.DontExpandDosPath) && IsPossiblyDos_(s)) s = ExpandDosPath_(s);
 			
-			if (0 == (flags & PNFlags.DontRemoveEndSeparator) && IsSepChar_(s[^1]) && s.Length > 4) {
-				var s2 = s[..^1];
-				if (!Api.GetFileAttributes(s2, out var at) || at.Has(FileAttributes.Directory)) s = s2; //if does not exist as file
-			}
-			
-			if (0 == (flags & PNFlags.DontPrefixLongPath)) s = PrefixLongPathIfNeed(s);
+			if (!flags.Has(PNFlags.DontPrefixLongPath)) s = PrefixLongPathIfNeed(s);
 		}
 		return s;
 	}
 	
 	/// <summary>
-	/// Prepares path for passing to API and .NET functions that support <c>".."</c>, DOS path etc.
-	/// Calls <c>Expand</c>, <c>_AddSepToDrive</c>, <see cref="PrefixLongPathIfNeed"/>. By default throws exception if <c>!IsFullPath(path)</c>.
+	/// Prepares path for passing to Windows API and .NET functions that support <c>".."</c>, DOS path etc.
+	/// Expands env var, adds separator to <c>"C:"</c>, adds long path prefix if need.
+	/// By default throws exception if not full path.
 	/// </summary>
-	/// <exception cref="ArgumentException">Not full path (only if <i>throwIfNotFullPath</i> is <c>true</c>).</exception>
-	internal static string NormalizeMinimally_(string path, bool throwIfNotFullPath = true, bool dontPrefix = false) {
-		var s = Expand(path);
-		Debug_.PrintIf(IsShellPathOrUri_(s), s);
-		if (throwIfNotFullPath && !IsFullPath(s)) throw new ArgumentException($"Not full path: '{path}'.");
-		s = _AddSepToDrive(s);
-		if (!dontPrefix) s = PrefixLongPathIfNeed(s);
-		return s;
+	/// <exception cref="ArgumentException">Not full path (if <i>checkFullPath</i> is <c>true</c>). Or <i>path</i> is null or empty.</exception>
+	internal static string NormalizeMinimally_(string path, bool checkFullPath = true, bool dontPrefix = false) {
+		if (path == null) throw new ArgumentNullException();
+		if (path.Length == 0) throw new ArgumentException("The path is empty");
+		if (path.Length == 1) goto nfp;
+		if (path[0] == '%') path = Expand(path);
+		if (checkFullPath && !IsFullPath(path)) goto nfp;
+		if (path[^1] == ':') path = _AddSepToDrive(path); //C: -> C:\
+		if (path.Length > MaxSafeDirectoryPathLength && !dontPrefix) path = PrefixLongPath(path);
+		return path;
+		nfp:
+		return !checkFullPath ? path : throw new ArgumentException($"Not full path: '{path}'.");
 	}
 	
 	/// <summary>
-	/// Use in methods that have option "use raw path".
-	/// If the option is set, just calls <see cref="PrefixLongPathIfNeed"/>.
-	/// Else calls <see cref="NormalizeMinimally_"/>, which calls <c>Expand</c>, <c>_AddSepToDrive</c>, <see cref="PrefixLongPathIfNeed"/>, exception if <c>!IsFullPath(path)</c>.
-	/// </summary>
-	/// <exception cref="ArgumentException">Not full path (only if <i>throwIfNotFullPath</i> is <c>true</c>).</exception>
-	internal static string NormalizeMinimally_(bool useRawPath, string path, bool throwIfNotFullPath = true) {
-		if (useRawPath) {
-			return PrefixLongPathIfNeed(path);
-		} else {
-			return NormalizeMinimally_(path, throwIfNotFullPath);
-		}
-	}
-	
-	/// <summary>
-	/// Calls API <c>GetLongPathName</c>.
+	/// Calls API <c>GetLongPathName</c>. If fails, retries with ancestor directories.
 	/// Does not check whether <i>s</i> contains <c>'~'</c> character etc. Note: the API is slow.
 	/// </summary>
-	/// <param name="s">Can be <c>null</c>.</param>
-	internal static string ExpandDosPath_(string s) {
-		if (!s.NE()) Api.GetLongPathName(s, out s);
-		return s;
-		//CONSIDER: the API fails if the file does not exist.
-		//	Workaround: if filename does not contain '~', pass only the part that contains.
+	/// <param name="path">Can be <c>null</c>.</param>
+	internal static string ExpandDosPath_(string path) {
+		if (path.NE()) return path;
+		if (Api.GetLongPathName(path, out var path2).ok) return path2;
+		
+		for (RStr s = Path.GetDirectoryName(path.AsSpan().TrimEnd(@"\/")), dir = default; lastError.IsFileNotFound_(lastError.code); s = dir) {
+			dir = Path.GetDirectoryName(s);
+			//print.it($"{s}  {dir}");
+			if (dir.IsEmpty) break;
+			if (!s.Slice(dir.Length + 1).Contains('~')) continue;
+			if (Api.GetLongPathName(s.ToString(), out path2).ok) return string.Concat(path2, path.AsSpan(s.Length));
+		}
+		
+		return path;
 	}
 	
 	/// <summary>
-	/// Returns <c>true</c> if <i>s</i> looks like a DOS filename or path.
+	/// Returns <c>true</c> if <i>s</i> looks like a short filename or path.
 	/// Examples: <c>"abcde~12"</c>, <c>"abcde~12.txt"</c>, <c>@"c:\path\abcde~12.txt"</c>, <c>"c:\abcde~12\path"</c>.
 	/// </summary>
 	/// <param name="s">Can be <c>null</c>.</param>
@@ -395,9 +392,9 @@ public static unsafe class Path2 {
 				for (; k < 6 && j < s.Length; k++, j++) if (!s[j].IsAsciiDigit()) break;
 				if (k == 0) continue;
 				char c = j < s.Length ? s[j] : '\\';
-				if (c == '\\' || c == '/' || (c == '.' && j == s.Length - 4)) {
+				if (c is '\\' or '/' || (c == '.' && j == s.Length - 4)) {
 					for (j = i; j > 0; j--) {
-						c = s[j - 1]; if (c == '\\' || c == '/') break;
+						c = s[j - 1]; if (c is '\\' or '/') break;
 					}
 					if (j == i - (7 - k)) return true;
 				}
@@ -430,12 +427,15 @@ public static unsafe class Path2 {
 	/// </param>
 	/// <remarks>
 	/// Windows API kernel functions support extended-length paths, ie longer than 259 characters. But the path must have this prefix. Windows API shell functions don't support it.
+	/// 
+	/// If adds the prefix, also calls API <c>GetFullPathName</c>.
 	/// </remarks>
 	public static string PrefixLongPath(string path) {
 		var s = path;
-		if (IsFullPath(s) && 0 == _GetPrefixLength(s)) {
-			if (s.Length >= 2 && IsSepChar_(s[0]) && IsSepChar_(s[1])) s = s.ReplaceAt(0, 2, @"\\?\UNC\");
-			else s = @"\\?\" + s;
+		if (IsFullPath(s) && !(_HasLongPathPrefix(s) || _HasDeviceDotPrefix(s))) {
+			if (Api.GetFullPathName(s, out s).changed) //path with prefix must be normalized, eg no / and .\
+				if (_HasLongPathPrefix(s)) return s; //eg //?/... -> \\?\...
+			if (StartsWithTwoSep_(s)) s = s.ReplaceAt(0, 2, @"\\?\UNC\"); else s = @"\\?\" + s;
 		}
 		return s;
 	}
@@ -455,6 +455,11 @@ public static unsafe class Path2 {
 	}
 	
 	/// <summary>
+	/// This is just for <c>Debug.Assert</c>.
+	/// </summary>
+	internal static bool NeedLongPathPrefix_(string path) => path.Lenn() > MaxSafeDirectoryPathLength && !_HasLongPathPrefix(path);
+	
+	/// <summary>
 	/// If <i>path</i> starts with <c>@"\\?\"</c> prefix, removes it.
 	/// If <i>path</i> starts with <c>@"\\?\UNC\"</c> prefix, removes <c>@"?\UNC\"</c>.
 	/// </summary>
@@ -463,29 +468,38 @@ public static unsafe class Path2 {
 	/// Must not start with <c>"%environmentVariable%"</c>. This function does not expand it. See <see cref="Expand"/>.
 	/// </param>
 	public static string RemoveLongPathPrefix(string path) {
-		if (!path.NE()) {
-			switch (_GetPrefixLength(path)) {
-			case 4: return path[4..];
-			case 8: return path.Remove(2, 6);
-			}
+		if (_HasLongPathPrefix(path)) {
+			if (path.AsSpan(4) is ['U' or 'u', 'N' or 'n', 'C' or 'c', '\\', ..]) return path.Remove(2, 6);
+			return path[4..];
 		}
 		return path;
 	}
 	
 	/// <summary>
-	/// If <i>s</i> starts with <c>@"\\?\UNC\"</c>, returns 8.
-	/// Else if starts with <c>@"\\?\"</c>, returns 4.
-	/// Else returns 0.
+	/// Returns <c>true</c> if starts with <c>@"\\?\"</c> or <c>@"\??\"</c>.
 	/// </summary>
-	/// <param name="s">Can be <c>null</c>.</param>
-	static int _GetPrefixLength(RStr s) {
-		int len = s.Length;
-		if (len >= 4 && s[2] == '?' && IsSepChar_(s[0]) && IsSepChar_(s[1]) && IsSepChar_(s[3])) {
-			if (len >= 8 && IsSepChar_(s[7]) && s[4..7].Eqi("UNC")) return 8;
-			return 4;
-		}
-		return 0;
-	}
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	static bool _HasLongPathPrefix(RStr s) => s is ['\\', '\\' or '?', '?', '\\', ..];
+	
+	/// <summary>
+	/// Returns <c>true</c> if starts with <c>@"\\.\"</c> (any separator).
+	/// </summary>
+	static bool _HasDeviceDotPrefix(RStr s) => s is ['\\' or '/', '\\' or '/', '.', '\\' or '/', ..];
+	
+	//currently not used. Moved the code into RemoveLongPathPrefix.
+	///// <summary>
+	///// If starts with <c>@"\\?\UNC\"</c>, returns 8.
+	///// Else if starts with <c>@"\\?\"</c>, returns 4.
+	///// Else returns 0.
+	///// </summary>
+	///// <param name="s">Can be <c>null</c>. Also supportes prefix <c>@"\??\"</c>.</param>
+	//static int _GetPrefixLength(RStr s) {
+	//	if (_HasPrefix(s)) {
+	//		if (s.Slice(4) is ['U' or 'u', 'N' or 'n', 'C' or 'c', '\\', ..]) return 8;
+	//		return 4;
+	//	}
+	//	return 0;
+	//}
 	
 	/// <summary>
 	/// Maximal file (not directory) path length supported by all functions (native, .NET and this library).

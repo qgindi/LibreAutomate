@@ -99,7 +99,7 @@ record class SciTheme { //info: record class because need `with` and synthesized
 				//In the past LA did not support multiple themes...
 				if (!custExists && theme is null) {
 					var sOld = AppSettings.DirBS + "Font.csv";
-					if (filesystem.exists(sOld, true).File) {
+					if (filesystem.exists(sOld).File) {
 						try {
 							var s = filesystem.loadText(sOld);
 							s = s.RxReplace(@"(?m)^Function\b(.+)", "Function$1\r\nEvent$1");
@@ -121,11 +121,11 @@ record class SciTheme { //info: record class because need `with` and synthesized
 					if (customized = custExists) name = theme;
 				} else {
 					var dp = ThemesDirDefaultBS + theme + ".csv";
-					if (filesystem.exists(dp, true).File) {
+					if (filesystem.exists(dp).File) {
 						name = theme;
 						defPath = dp;
 						custPath = ThemesDirCustomizedBS + theme + ".csv";
-						custExists = filesystem.exists(custPath, true).File;
+						custExists = filesystem.exists(custPath).File;
 						customized = cust && custExists;
 					} else {
 						_Cust();
@@ -135,7 +135,7 @@ record class SciTheme { //info: record class because need `with` and synthesized
 			
 			void _Cust() {
 				custPath = ThemesDirCustomizedBS + "LA.csv";
-				custExists = filesystem.exists(custPath, true).File;
+				custExists = filesystem.exists(custPath).File;
 			}
 		}
 	}

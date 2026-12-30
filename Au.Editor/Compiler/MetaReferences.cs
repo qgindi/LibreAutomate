@@ -47,7 +47,7 @@ class MetaReferences {
 					//perf.first();
 					r = MetadataReference.CreateFromFile(path, (this as _MR2)?.Prop ?? default, _DocumentationProvider.Create(path));
 					if (isNuget) s_attach.AddOrUpdate(r, "");
-					filesystem.GetTime_(path, out _fileTime);
+					FileInfo_.GetWriteTime(path, out _fileTime);
 					//perf.nw();
 					
 					_wr.SetTarget(r);
@@ -64,7 +64,7 @@ class MetaReferences {
 		
 		public void UncacheIfNeed(long timeNow) {
 			if (_fileTime != 0) {
-				filesystem.GetTime_(path, out var t);
+				FileInfo_.GetWriteTime(path, out var t);
 				if (t != _fileTime) {
 					_wr.SetTarget(null);
 					_refKeeper = null;
@@ -212,7 +212,7 @@ class MetaReferences {
 			if (!isFull && isCOM) { isFull = true; path = App.Model.WorkspaceDirectory + @"\.interop\" + path; }
 			if (!isFull) path = folders.ThisAppBS + path;
 			path = Path2.NormalizeFullPath_(path);
-			if (!filesystem.exists(path, useRawPath: true).File) return false;
+			if (!filesystem.exists(path).File) return false;
 			//note: we don't use Microsoft.CodeAnalysis.Scripting.ScriptMetadataResolver. It is very slow, makes compiling many times slower.
 			
 			for (i = 0; i < cache.Count; i++) {
@@ -355,14 +355,14 @@ class MetaReferences {
 			if (s_d.TryGetValue(asmPath, out var dp)) return dp;
 			
 			var xmlPath = Path.ChangeExtension(asmPath, "xml");
-			if (!filesystem.GetProp_(xmlPath, out var px)) return null;
+			if (!FileInfo_.GetProps(xmlPath, out var px)) return null;
 			
 			if (px.size >= 10_000) {
 				_Cleanup();
 				var md5 = new Hash.MD5Context(); md5.Add(xmlPath.Lower());
 				var dbPath = folders.ThisAppTemp + $@"refDoc\{md5.Hash.ToString()}.db";
 				try {
-					if (filesystem.GetProp_(dbPath, out var pd) && pd.time == px.time) {
+					if (FileInfo_.GetProps(dbPath, out var pd) && pd.timeWritten == px.timeWritten) {
 						DateTime now = DateTime.UtcNow, created = DateTime.FromFileTimeUtc(pd.timeCreated);
 						//print.it("cached", dbPath, now - created);
 						if (now - created > TimeSpan.FromDays(10)) try { File.SetCreationTimeUtc(dbPath, now); } catch { } //keep cached (see _Cleanup())
@@ -413,7 +413,7 @@ class MetaReferences {
 							trans.Commit();
 							d.Execute("VACUUM");
 						}
-						try { File.SetLastWriteTimeUtc(dbPath, px.TimeAsDateTime); } catch { }
+						try { File.SetLastWriteTimeUtc(dbPath, DateTime.FromFileTimeUtc(px.timeWritten)); } catch { }
 					}
 					var db = new sqlite(dbPath, SLFlags.SQLITE_OPEN_READONLY); //never mind: we don't dispose it on process exit
 					s_d[asmPath] = dp = new _DocumentationProvider { _db = db };

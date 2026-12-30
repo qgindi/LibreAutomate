@@ -10,15 +10,11 @@ public static partial class filesystem {
 		/// </summary>
 		/// <param name="path1">Path of a file or directory. Supports environment variables (see <see cref="Path2.Expand"/>) and paths relative to current directory.</param>
 		/// <param name="path2">Path of a file or directory. Supports environment variables (see <see cref="Path2.Expand"/>) and paths relative to current directory.</param>
-		/// <param name="useSymlink">If a path is of a symbolic link, use the link. If <c>false</c>, uses its target; for example, returns <c>false</c> if the target doesn't exist.</param>
+		/// <param name="useSymlink">If a path is of a link (symbolic link, mount pint etc), use the link. If <c>false</c>, uses its target; for example, returns <c>false</c> if the target doesn't exist.</param>
 		/// <exception cref="ArgumentException">Not full path.</exception>
 		/// <seealso cref="comparePaths(string, string, bool, bool)"/>
 		public static bool isSameFile(string path1, string path2, bool useSymlink = false) {
-			using var h1 = _OpenFileHandleForFileInfo(path1, useSymlink); if (h1.Is0) return false;
-			using var h2 = _OpenFileHandleForFileInfo(path2, useSymlink); if (h2.Is0) return false;
-			return Api.GetFileInformationByHandle(h1, out var k1)
-				&& Api.GetFileInformationByHandle(h2, out var k2)
-				&& k1.FileIndex == k2.FileIndex && k1.dwVolumeSerialNumber == k2.dwVolumeSerialNumber;
+			return FileInfo_.IsSameFile(path1, path2, linkTarget: !useSymlink);
 		}
 		
 		/// <summary>
@@ -36,34 +32,16 @@ public static partial class filesystem {
 		/// 
 		/// Note: later the function can get a different id for the same path. For example after deleting the file and then creating new file at the same path (some apps save files in this way). You may want to use <see cref="getFinalPath"/> instead.
 		/// </remarks>
-		public static unsafe bool getFileId(string path, out FileId fileId, bool ofSymlink = false) {
-			using var h = _OpenFileHandleForFileInfo(path, ofSymlink);
+		[ObsoleteInDebug, EditorBrowsable(EditorBrowsableState.Never)] //unreliable. The id may change after saving etc. On RDP different each time for the same file, unless the file is already open.
+		public static bool getFileId(string path, out FileId fileId, bool ofSymlink = false) {
+			using var h = FileInfo_.Open(path, !ofSymlink);
 			if (h.Is0 || !Api.GetFileInformationByHandle(h, out var k)) { fileId = default; return false; }
 			fileId = new((int)k.dwVolumeSerialNumber, k.FileIndex);
 			return true;
 		}
 		
-		static Handle_ _OpenFileHandleForFileInfo(string path, bool ofSymlink = false) {
-			path = Path2.NormalizeMinimally_(path, throwIfNotFullPath: false);
-			retry:
-			uint flags = Api.FILE_FLAG_BACKUP_SEMANTICS; //need for directories
-			if (ofSymlink) flags |= Api.FILE_FLAG_OPEN_REPARSE_POINT;
-			var r = Api.CreateFile(path, 0, Api.CFShare.ALL, Api.CF.OPEN_EXISTING, flags);
-			
-			if (r.Is0 && !ofSymlink) {
-				var ec = lastError.code;
-				if (Api.GetFileAttributes(path, out var at) && at.Has(FileAttributes.ReparsePoint) && !filesystem.IsNtfsLink_(path)) {
-					Debug_.Print($"failed to open a non-link reparse-point: {path}. Retrying with FILE_FLAG_OPEN_REPARSE_POINT.  {lastError.messageFor(ec)}");
-					ofSymlink = true;
-					goto retry;
-				}
-				lastError.code = ec;
-			}
-			return r;
-		}
-		
 		/// <summary>
-		/// Gets full normalized path of an existing file or directory or symbolic link target.
+		/// Gets full normalized path of an existing file or directory or link target.
 		/// </summary>
 		/// <returns><c>false</c> if failed. For example, the file/directory does not exist, or link target does not exist (then succeeds only with <c>ofSymlink: true</c>). Supports <see cref="lastError"/>.</returns>
 		/// <param name="path">Full or relative path. Supports environment variables (see <see cref="Path2.Expand"/>).</param>
@@ -76,16 +54,10 @@ public static partial class filesystem {
 		/// </remarks>
 		/// <seealso cref="shortcutFile.getTarget(string)"/>
 		public static bool getFinalPath(string path, out string result, bool ofSymlink = false, FPFormat format = FPFormat.PrefixIfLong) {
-			result = null;
-			using var h = _OpenFileHandleForFileInfo(path, ofSymlink);
-			if (h.Is0 || !Api.GetFinalPathNameByHandle(h, out var s, format == FPFormat.VolumeGuid ? 1u : 0u)) return false;
-			if (format == FPFormat.PrefixNever || (format == FPFormat.PrefixIfLong && s.Length <= Path2.MaxSafeDirectoryPathLength))
-				s = Path2.RemoveLongPathPrefix(s);
-			result = s;
+			if (!FileInfo_.GetFinalPath(path, out result, linkTarget: !ofSymlink, volumeGuid: format == FPFormat.VolumeGuid)) return false;
+			if (format == FPFormat.PrefixNever || (format == FPFormat.PrefixIfLong && result.Length <= Path2.MaxSafeDirectoryPathLength))
+				result = Path2.RemoveLongPathPrefix(result);
 			return true;
-			
-			//never mind: does not change the root if it is like @"\\ThisComputer\share" or @"\\ThisComputer\C$" or @"\\127.0.0.1\c$" or @"\\LOCALHOST\c$" and it is the same as "C:\".
-			//	Tested: getFileId returns the same value for all these.
 		}
 		
 		/// <summary>
@@ -104,7 +76,7 @@ public static partial class filesystem {
 		/// </remarks>
 		/// <seealso cref="isSameFile(string, string, bool)"/>
 		public static CPResult comparePaths(string pathA, string pathB, bool ofSymlinkA = false, bool ofSymlinkB = false)
-			=> comparePaths(ref pathA, ref pathB, ofSymlinkA, ofSymlinkB);
+			=> FileInfo_.ComparePaths(pathA, pathB, !ofSymlinkA, !ofSymlinkB);
 		
 		/// <summary>
 		/// Compares final paths of two existing files or directories to determine equality or relationship.
@@ -112,13 +84,7 @@ public static partial class filesystem {
 		/// </summary>
 		/// <inheritdoc cref="comparePaths(string, string, bool, bool)"/>
 		public static CPResult comparePaths(ref string pathA, ref string pathB, bool ofSymlinkA = false, bool ofSymlinkB = false) {
-			if (!getFinalPath(pathA, out pathA, ofSymlinkA, FPFormat.PrefixAlways)) return CPResult.Failed;
-			if (!getFinalPath(pathB, out pathB, ofSymlinkB, FPFormat.PrefixAlways)) return CPResult.Failed;
-			//print.it(pathA, pathB);
-			if (pathA.Eqi(pathB)) return CPResult.Same;
-			if (pathA.Length < pathB.Length && pathB.Starts(pathA, true) && (pathB[pathA.Length] == '\\' || pathA.Ends('\\'))) return CPResult.AContainsB;
-			if (pathB.Length < pathA.Length && pathA.Starts(pathB, true) && (pathA[pathB.Length] == '\\' || pathB.Ends('\\'))) return CPResult.BContainsA;
-			return CPResult.None;
+			return FileInfo_.ComparePaths(ref pathA, ref pathB, !ofSymlinkA, !ofSymlinkB);
 		}
 		
 		/// <summary>
@@ -155,7 +121,7 @@ public static partial class filesystem {
 		}
 		
 		/// <summary>
-		/// Creates a NTFS symbolic link or junction.
+		/// Creates a symbolic link or junction.
 		/// </summary>
 		/// <param name="linkPath">Full path of the link. Supports environment variables etc.</param>
 		/// <param name="targetPath">If <i>type</i> is <c>Junction</c>, must be full path. Else can be either full path or path relative to the parent directory of the link. If starts with an environment variable, the function expands it before creating the link.</param>
@@ -166,7 +132,7 @@ public static partial class filesystem {
 		/// Some reasons why this function can fail:
 		/// - The link already exists. Solution: use <c>deleteOld: true</c>.
 		/// - This process is running not as administrator. Solution: use <i>type</i> <c>Junction</c> or <c>elevate: true</c>. To create symbolic links without admin rights, in Windows Settings enable developer mode.
-		/// - The file system format is not NTFS. For example FAT32 in USB drive.
+		/// - The file system does not support links. Links are supported by NTFS, ReFS. Not supported by exFAT, FAT, FAT32.
 		/// 
 		/// More info: <google>CreateSymbolicLink, mklink, NTFS symbolic links, junctions</google>.
 		/// </remarks>
@@ -182,8 +148,8 @@ public static partial class filesystem {
 			
 			string trueLinkPath = null;
 			try {
-				if (exists(linkPath, useRawPath: true) is var e && e) {
-					bool ok = deleteOld && (e.IsNtfsLink || (e.Directory && Api.RemoveDirectory(linkPath))); //info: remove empty dir because eg Explorer does not copy links, but istead creates empty dir
+				if (exists(linkPath) is var e && e) {
+					bool ok = deleteOld && (e.IsLink || (e.Directory && Api.RemoveDirectory(linkPath))); //info: remove empty dir because eg Explorer does not copy links, but istead creates empty dir
 					if (!ok) throw new AuException(Api.ERROR_ALREADY_EXISTS, "*to create symbolic link.");
 					trueLinkPath = linkPath;
 					linkPath = Path2.MakeUnique(linkPath, true);
@@ -213,7 +179,7 @@ public static partial class filesystem {
 				}
 				throw new AuException(ec, "*to create symbolic link.");
 			}
-			finally { if (trueLinkPath != null && filesystem.exists(linkPath)) move(linkPath, trueLinkPath, FIfExists.Delete); }
+			finally { if (trueLinkPath != null && exists(linkPath)) move(linkPath, trueLinkPath, FIfExists.Delete); }
 		}
 		
 		/// <summary>
@@ -230,6 +196,7 @@ public static partial class filesystem {
 			Api.SHChangeNotify((uint)eventId, (uint)flags | 5 /*SHCNF_PATH*/, path, path2);
 		}
 		
+#if false //not using currently
 		/// <summary>
 		/// Detects whether the path is on a SSD drive.
 		/// </summary>
@@ -250,13 +217,14 @@ public static partial class filesystem {
 			}
 			catch { return false; }
 			
-			using var h = Api.CreateFile(path, 0, Api.CFShare.READ | Api.CFShare.WRITE, Api.CF.OPEN_EXISTING, Api.FILE_FLAG_BACKUP_SEMANTICS);
+			using var h = Api.CreateFile(path, 0, Api.CFShare.ALL, Api.CF.OPEN_EXISTING, Api.FILE_FLAG_BACKUP_SEMANTICS | Api.FILE_FLAG_OPEN_REPARSE_POINT);
 			if (h.Is0) return false;
 			var query = new Api.STORAGE_PROPERTY_QUERY { PropertyId = 7 };
 			Api.DEVICE_SEEK_PENALTY_DESCRIPTOR spt = default;
 			bool r = Api.DeviceIoControl(h, Api.IOCTL_STORAGE_QUERY_PROPERTY, &query, sizeof(Api.STORAGE_PROPERTY_QUERY), &spt, sizeof(Api.DEVICE_SEEK_PENALTY_DESCRIPTOR), out _);
 			return r && spt.IncursSeekPenalty == 0;
 		}
+#endif
 		
 		/// <summary>
 		/// Computes a SHA-256 hash of one or more files.
@@ -284,11 +252,11 @@ public static partial class filesystem {
 			using var manifest = new MemoryStream();
 			using (var writer = new BinaryWriter(manifest, Encoding.UTF8, leaveOpen: true)) {
 				foreach (var (full, rel) in a) {
-					var exists = filesystem.exists(full, true);
-					if (!exists) return null;
+					var found = exists(full);
+					if (!found) return null;
 					writer.Write(rel); // length-prefixed UTF-8
-					if (exists.Directory) continue;
-					using var fs = filesystem.loadStream(full);
+					if (found.Directory) continue;
+					using var fs = loadStream(full);
 					writer.Write(System.Security.Cryptography.SHA256.HashData(fs)); // always 32 bytes
 				}
 			}

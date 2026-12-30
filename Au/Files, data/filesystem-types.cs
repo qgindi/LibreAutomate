@@ -2,45 +2,21 @@
 namespace Au.Types;
 
 /// <summary>
-/// File system entry type - file, directory, NTFS link, whether it exists and is accessible.
-/// The enum value <c>NotFound</c> is 0; <c>AccessDenied</c> is negative <c>((int)0x80000000)</c>; other values are greater than 0.
-/// </summary>
-internal enum FileIs_ {
-	/// <summary>Does not exist.</summary>
-	NotFound = 0,
-	
-	/// <summary>Is file, and not NTFS link.</summary>
-	File = 1,
-	
-	/// <summary>Is directory, and not NTFS link.</summary>
-	Directory = 2,
-	
-	/// <summary>Is NTFS link to file.</summary>
-	NtfsLinkFile = 5,
-	
-	/// <summary>Is NTFS link to directory.</summary>
-	NtfsLinkDirectory = 6,
-	
-	/// <summary>Exists but this process cannot access it and get attributes.</summary>
-	AccessDenied = int.MinValue,
-}
-
-/// <summary>
-/// Contains file or directory attributes. Tells whether it exists, is directory, readonly, hidden, system, NTFS link.
+/// Contains file or directory attributes. Tells whether it exists, is directory, readonly, hidden, system, link.
 /// See <see cref="filesystem.exists"/>.
 /// </summary>
 public struct FAttr {
 	readonly FileAttributes _a;
-	readonly bool _exists, _unknown, _ntfsLink;
+	readonly bool _exists, _unknown, _link;
 	
 	/// <param name="attributes">Attributes, or 0 if does not exist or can't get attributes.</param>
 	/// <param name="exists">True if exists and can get attributes. False if does not exist. <c>null</c> if exists but can't get attributes.</param>
-	/// <param name="ntfsLink">Is a NTFS link, such as symbolic link or mount point.</param>
-	internal FAttr(FileAttributes attributes, bool? exists, bool ntfsLink) {
+	/// <param name="link">Is a link, such as symbolic link or mount point.</param>
+	internal FAttr(FileAttributes attributes, bool? exists, bool link) {
 		_a = attributes;
 		_exists = exists == true;
 		_unknown = exists == null;
-		_ntfsLink = ntfsLink;
+		_link = link;
 	}
 	
 	/// <summary>
@@ -70,20 +46,26 @@ public struct FAttr {
 	public bool Unknown => _unknown;
 	
 	/// <summary>
-	/// Is file (not directory), or NTFS link to a file (if <see cref="IsNtfsLink"/> <c>true</c>).
+	/// Is file (not directory), or link to a file (if <see cref="IsLink"/> <c>true</c>).
 	/// </summary>
 	public bool File => 0 == (_a & FileAttributes.Directory) && _exists;
 	
 	/// <summary>
-	/// Is directory, or NTFS link to a directory (if <see cref="IsNtfsLink"/> <c>true</c>).
+	/// Is directory, or link to a directory (if <see cref="IsLink"/> <c>true</c>).
 	/// </summary>
 	public bool Directory => 0 != (_a & FileAttributes.Directory);
 	
 	/// <summary>
-	/// It is a NTFS link, such as symbolic link, junction or mount point. Don't confuse with shell links (shortcuts).
+	/// It is a link, such as symbolic link, junction or mount point. Don't confuse with shell links (shortcuts).
 	/// If <see cref="File"/> <c>true</c>, the target is a file. If <see cref="Directory"/> <c>true</c>, the target is a directory.
 	/// </summary>
-	public bool IsNtfsLink => _ntfsLink;
+	public bool IsLink => _link;
+	
+	/// <summary>
+	/// Same as <see cref="IsLink"/>.
+	/// </summary>
+	[ObsoleteInDebug, EditorBrowsable(EditorBrowsableState.Never)] //bad name. ReFS also supports links.
+	public bool IsNtfsLink => _link;
 	
 	/// <summary>
 	/// Has <see cref="FileAttributes.ReadOnly"/>.
@@ -102,22 +84,23 @@ public struct FAttr {
 	
 	///
 	public override string ToString() {
-		return Unknown ? "unknown" : (Exists ? $"{{ Directory={Directory}, IsNtfsLink={IsNtfsLink}, Attributes={Attributes} }}" : "doesn't exist");
+		return Unknown ? "unknown" : (Exists ? $"{{ Directory={Directory}, IsLink={IsLink}, Attributes={Attributes} }}" : "doesn't exist");
 	}
 }
 
 /// <summary>
 /// Flags for <see cref="filesystem.getAttributes"/> and some other functions.
 /// </summary>
+[ObsoleteInDebug, EditorBrowsable(EditorBrowsableState.Never)]
 [Flags]
 public enum FAFlags {
-	///<summary>Pass path to the API as it is, without any normalizing and validating.</summary>
+	///<summary>Allow relative path. Without this flag the function throws exception if not full path.</summary>
 	UseRawPath = 1,
 	
 	///<summary>
 	///If failed, return <c>false</c> and don't throw exception.
-	///Then, if you need error info, you can use <see cref="lastError"/>. If the file/directory does not exist, it will return <ms>ERROR_FILE_NOT_FOUND</ms> or <c>ERROR_PATH_NOT_FOUND</c> or <c>ERROR_NOT_READY</c>.
-	///If failed and the native error code is <c>ERROR_ACCESS_DENIED</c> or <c>ERROR_SHARING_VIOLATION</c>, the returned attributes will be <c>(FileAttributes)(-1)</c>. The file probably exists but is protected so that this process cannot access and use it. Else attributes will be 0.
+	///Then, if you need error info, you can use <see cref="lastError"/>. If the file/directory does not exist, it will return <ms>ERROR_FILE_NOT_FOUND</ms> or <c>ERROR_PATH_NOT_FOUND</c> or <c>ERROR_BAD_NET_NAME</c> or <c>ERROR_BAD_NETPATH</c> or <c>ERROR_NOT_READY</c>.
+	///If failed and the error code is <c>ERROR_ACCESS_DENIED</c> or <c>ERROR_SHARING_VIOLATION</c>, the returned attributes will be <c>(FileAttributes)(-1)</c>. The file probably exists but is protected so that this process cannot access and use it. Else attributes will be 0.
 	///</summary>
 	DontThrow = 2,
 }
@@ -125,34 +108,43 @@ public enum FAFlags {
 /// <summary>
 /// File or directory properties. Used with <see cref="filesystem.getProperties"/>.
 /// </summary>
-public record struct FileProperties {
-	///
-	public FileAttributes Attributes { get; set; }
-	
-	///<summary>File size. For directories it is usually 0.</summary>
-	public long Size { get; set; }
-	
-	///
-	public DateTime LastWriteTimeUtc { get; set; }
-	
-	///
-	public DateTime CreationTimeUtc { get; set; }
-	
-	///<summary>Note: this is unreliable. The operating system may not record this time automatically.</summary>
-	public DateTime LastAccessTimeUtc { get; set; }
+/// <param name="Size">File size. For directories 0.</param>
+/// <param name="LastWriteTimeUtc"></param>
+/// <param name="CreationTimeUtc"></param>
+/// <param name="LastAccessTimeUtc">Note: this is unreliable. The operating system may not record this time automatically.</param>
+/// <param name="Attributes"></param>
+/// <param name="IsLink">It is a link, such as symbolic link, junction or mount point. Don't confuse with shell links (shortcuts).</param>
+[StructLayout(LayoutKind.Auto)]
+public record struct FileProperties(FileAttributes Attributes, bool IsLink, long Size, DateTime LastWriteTimeUtc, DateTime CreationTimeUtc, DateTime LastAccessTimeUtc) {
+	/// <summary>
+	/// Failed because access denied (but the file exists).
+	/// </summary>
+	public bool AccessDenied { get; set; }
 	
 	/// <summary>
-	/// It is a NTFS link, such as symbolic link or mount point. Don't confuse with shell links (shortcuts).
+	/// Same as <see cref="IsLink"/>.
 	/// </summary>
-	public bool IsNtfsLink { get; set; }
+	[ObsoleteInDebug, EditorBrowsable(EditorBrowsableState.Never)] //bad name. ReFS also supports links.
+	public bool IsNtfsLink => IsLink;
+	
+	///
+	public override string ToString() {
+		if (LastWriteTimeUtc == default && CreationTimeUtc == default && Size == 0 && Attributes == 0 && !IsLink) return $"FileProperties {{ AccessDenied = {AccessDenied} }}";
+		return $"FileProperties {{ Attributes = {Attributes}, IsLink = {IsLink}, Size = {Size}, LastWriteTimeUtc = {LastWriteTimeUtc:yyyy-MM-dd HH:mm:ss}, CreationTimeUtc = {CreationTimeUtc:yyyy-MM-dd HH:mm:ss}, LastAccessTimeUtc = {LastAccessTimeUtc:yyyy-MM-dd HH:mm:ss} }}";
+	}
 }
 
 /// <summary>
 /// Flags for <see cref="filesystem.copy"/>.
-/// Used only when copying a directory.
+/// All flags except <c>LinkTarget</c> are used only when copying a directory.
 /// </summary>
 [Flags]
 public enum FCFlags {
+	/// <summary>
+	/// If the source is a link (symbolic link, junction etc), copy it's target. Without this flag copies the link only.
+	/// </summary>
+	LinkTarget = 1,
+	
 	/// <inheritdoc cref="FLFlags.SkipHiddenSystem"/>
 	SkipHiddenSystem = 8,
 	
@@ -202,26 +194,20 @@ public enum FIfExists {
 	/// <summary>Throw exception. Default.</summary>
 	Fail,
 	
-	/// <summary>Delete destination.</summary>
+	/// <summary>Delete destination. However fails if one is directory and other is file.</summary>
 	Delete,
 	
-	/// <summary>Rename (backup) destination.</summary>
+	/// <summary>Rename (backup) the existing destination file or directory. It adds a suffix like <c>" 2"</c> to the filename. However fails if one is directory and other is file.</summary>
 	RenameExisting,
 	
 	/// <summary>
 	/// If destination directory exists, merge the source directory into it, replacing existing files.
-	/// If destination file exists, deletes it.
-	/// If destination directory exists and source is file, fails.
+	/// Fails if source or destination is a file.
 	/// </summary>
 	MergeDirectory,
 	
-	/// <summary>Copy/move with a different name.</summary>
+	/// <summary>Change the name of the new destination file or directory. It adds a suffix like <c>" 2"</c> to the filename.</summary>
 	RenameNew,
-	
-#if not_implemented
-	/// <summary>Display a dialog asking the user what to do.</summary>
-	Ask,
-#endif
 }
 
 /// <summary>
@@ -387,6 +373,7 @@ public enum PNFlags {
 	DontPrefixLongPath = 2,
 	
 	/// <summary>Don't remove <c>\</c> character at the end.</summary>
+	[ObsoleteInDebug, EditorBrowsable(EditorBrowsableState.Never)] //now never removes. Like Path.GetFullPath.
 	DontRemoveEndSeparator = 4,
 	
 	/// <summary>If path is not a file-system path but looks like URI (eg <c>"http:..."</c> or <c>"file:..."</c> or <c>"shell:..."</c>) or starts with <c>"::"</c>, don't throw exception and don't process more (only expand environment variables).</summary>

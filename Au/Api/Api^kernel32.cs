@@ -1,6 +1,8 @@
 namespace Au.Types;
 
 static unsafe partial class Api {
+	internal static readonly nint HKernel32 = GetModuleHandle("kernel32.dll");
+	
 	[SuppressGCTransition]
 	[DllImport("kernel32.dll", SetLastError = true)] //note: without `SetLastError = true` Marshal.GetLastWin32Error is unaware that we set the code to 0 etc and returns old captured error code
 	internal static extern void SetLastError(int errCode);
@@ -204,43 +206,36 @@ static unsafe partial class Api {
 	
 	/// <summary>
 	/// Calls API <c>GetFullPathName</c>.
-	/// Returns <c>false</c> if failed or result is same; then <i>r</i> is <i>s</i>.
-	/// <i>r</i> can be same variable as <i>s</i>.
 	/// </summary>
 	[SkipLocalsInit]
-	internal static bool GetFullPathName(string s, out string r) {
+	internal static (bool ok, bool changed) GetFullPathName(string s, out string r) {
 		using FastBuffer<char> b = new();
-		for (; ; ) if (b.GetString(_GetFullPathName(s, b.n, b.p, null), out r, 0, s)) return (object)r != s;
+		for (; ; ) {
+			int n = _GetFullPathName(s, b.n, b.p, null);
+			if (n == 0) { r = s; return default; }
+			if (b.GetString(n, out r, 0, s)) return (true, (object)r != s);
+		}
 	}
 	
 	[DllImport("kernel32.dll", EntryPoint = "GetLongPathNameW", SetLastError = true)]
 	static extern int _GetLongPathName(string lpszShortPath, char* lpszLongPath, int cchBuffer);
 	
 	/// <summary>
-	/// Calls API <c>GetFullPathName</c>.
-	/// Returns <c>false</c> if failed or result is same; then <i>r</i> is <i>s</i>.
-	/// <i>r</i> can be same variable as <i>s</i>.
+	/// Calls API <c>GetLongPathName</c>.
 	/// </summary>
+	/// <param name="r">Receives new string if succeeded and the result is not the same as input. Else receives <i>s</i>.</param>
 	[SkipLocalsInit]
-	internal static bool GetLongPathName(string s, out string r) {
+	internal static (bool ok, bool changed) GetLongPathName(string s, out string r) {
 		using FastBuffer<char> b = new();
-		for (; ; ) if (b.GetString(_GetLongPathName(s, b.p, b.n), out r, 0, s)) return (object)r != s;
+		for (; ; ) {
+			int n = _GetLongPathName(s, b.p, b.n);
+			if (n == 0) { r = s; return default; }
+			if (b.GetString(n, out r, 0, s)) return (true, (object)r != s);
+		}
 	}
 	
 	[DllImport("kernel32.dll", EntryPoint = "GetFinalPathNameByHandleW", SetLastError = true)]
-	static extern int _GetFinalPathNameByHandle(IntPtr hFile, char* lpszFilePath, int cchFilePath, uint dwFlags);
-	
-	[SkipLocalsInit]
-	internal static bool GetFinalPathNameByHandle(IntPtr h, out string r, uint dwFlags = 0) {
-		using FastBuffer<char> b = new();
-		for (; ; ) {
-			g1: if (b.GetString(_GetFinalPathNameByHandle(h, b.p, b.n, dwFlags), out r, 0)) {
-				if (r != null) return r.Length > 0;
-				if (0u != (dwFlags & 3u)) { dwFlags &= ~3u; goto g1; } //if VOLUME_NAME_GUID, fails if network path
-				return false;
-			}
-		}
-	}
+	internal static extern int GetFinalPathNameByHandle(IntPtr hFile, char* lpszFilePath, int cchFilePath, uint dwFlags);
 	
 	[DllImport("kernel32.dll", SetLastError = true)]
 	internal static extern bool ProcessIdToSessionId(int dwProcessId, out int pSessionId);
@@ -305,7 +300,9 @@ static unsafe partial class Api {
 		public FILETIME ftLastWriteTime;
 		public uint nFileSizeHigh;
 		public uint nFileSizeLow;
-		public long Size => (long)nFileSizeHigh << 32 | nFileSizeLow;
+		
+		public long Size => dwFileAttributes.Has(FileAttributes.Directory) ? 0 : (long)nFileSizeHigh << 32 | nFileSizeLow;
+		//For directories size non-0. Docs: This member does not have a meaning for directories.
 	}
 	
 	[DllImport("kernel32.dll", EntryPoint = "GetFileAttributesExW", SetLastError = true)]
@@ -488,7 +485,7 @@ static unsafe partial class Api {
 	
 	[StructLayout(LayoutKind.Sequential, Pack = 4)]
 	internal struct BY_HANDLE_FILE_INFORMATION {
-		public uint dwFileAttributes;
+		public FileAttributes dwFileAttributes;
 		public long ftCreationTime;
 		public long ftLastAccessTime;
 		public long ftLastWriteTime;
@@ -502,51 +499,54 @@ static unsafe partial class Api {
 		public long FileSize => (long)((ulong)_nFileSizeHigh << 32 | _nFileSizeLow);
 		
 		public long FileIndex => (long)((ulong)_nFileIndexHigh << 32 | _nFileIndexLow);
+		
+		/// <summary>
+		/// Returns <c>true</c> if both volume serial numbers and file ids are equal.
+		/// Returns <c>null</c> if can't determine (rare).
+		/// </summary>
+		/// <param name="other"></param>
+		public bool? IsSameId(in BY_HANDLE_FILE_INFORMATION other) {
+			if (!(other.dwVolumeSerialNumber == dwVolumeSerialNumber && other.FileIndex == FileIndex)) return false;
+			if (FileIndex is 0 or -1) return null;
+			return true;
+		}
 	}
 	
 	[DllImport("kernel32.dll", SetLastError = true)]
-	internal static extern bool GetFileInformationByHandle(IntPtr hFile, out BY_HANDLE_FILE_INFORMATION lpFileInformation);
+	internal static extern bool GetFileInformationByHandle(nint hFile, out BY_HANDLE_FILE_INFORMATION lpFileInformation);
 	
-	//internal enum FILE_INFO_BY_HANDLE_CLASS
-	//{
-	//	FileBasicInfo,
-	//	FileStandardInfo,
-	//	FileNameInfo,
-	//	FileRenameInfo,
-	//	FileDispositionInfo,
-	//	FileAllocationInfo,
-	//	FileEndOfFileInfo,
-	//	FileStreamInfo,
-	//	FileCompressionInfo,
-	//	FileAttributeTagInfo,
-	//	FileIdBothDirectoryInfo,
-	//	FileIdBothDirectoryRestartInfo,
-	//	FileIoPriorityHintInfo,
-	//	FileRemoteProtocolInfo,
-	//	FileFullDirectoryInfo,
-	//	FileFullDirectoryRestartInfo,
-	//	FileStorageInfo,
-	//	FileAlignmentInfo,
-	//	FileIdInfo,
-	//	FileIdExtdDirectoryInfo,
-	//	FileIdExtdDirectoryRestartInfo,
-	//	MaximumFileInfoByHandleClass
-	//}
+	[DllImport("kernel32.dll", SetLastError = true)]
+	internal static extern bool GetFileInformationByHandleEx(nint hFile, int FileInformationClass, void* lpFileInformation, int dwBufferSize);
 	
-	//internal struct FILE_BASIC_INFO
-	//{
-	//	public long CreationTime;
-	//	public long LastAccessTime;
-	//	public long LastWriteTime;
-	//	public long ChangeTime;
-	//	public uint FileAttributes;
-	//}
+	[DllImport("kernel32.dll", SetLastError = true)]
+	internal static extern bool SetFileInformationByHandle(nint hFile, int FileInformationClass, void* lpFileInformation, int dwBufferSize);
 	
-	//[DllImport("kernel32.dll", SetLastError = true)]
-	//internal static extern bool GetFileInformationByHandleEx(IntPtr hFile, int FileInformationClass, void* lpFileInformation, int dwBufferSize);
+	internal const int FileBasicInfo = 0;
+	internal const int FileAttributeTagInfo = 9;
+	internal const int FileIdInfo = 18;
 	
-	//[DllImport("kernel32.dll", SetLastError = true)]
-	//internal static extern bool SetFileInformationByHandle(IntPtr hFile, int FileInformationClass, void* lpFileInformation, int dwBufferSize);
+	internal struct FILE_BASIC_INFO {
+		public long CreationTime;
+		public long LastAccessTime;
+		public long LastWriteTime;
+		public long ChangeTime;
+		public FileAttributes FileAttributes;
+	}
+	
+	internal struct FILE_ATTRIBUTE_TAG_INFO {
+		public FileAttributes FileAttributes;
+		public uint ReparseTag;
+	}
+	
+	internal record struct FILE_ID_INFO {
+		public ulong VolumeSerialNumber;
+		public ulong FileId, FileIdHigh;
+		
+		public bool IsValid => FileId != 0 || FileIdHigh != 0;
+	}
+	
+	[DllImport("kernel32.dll", SetLastError = true)]
+	internal static extern bool GetVolumeInformationByHandleW(nint hFile, char* lpVolumeNameBuffer, uint nVolumeNameSize, uint* lpVolumeSerialNumber, uint* lpMaximumComponentLength, uint* lpFileSystemFlags, char* lpFileSystemNameBuffer, uint nFileSystemNameSize);
 	
 	internal const int FILE_BEGIN = 0;
 	internal const int FILE_CURRENT = 1;
@@ -637,6 +637,8 @@ static unsafe partial class Api {
 		public fixed char cFileName[260];
 		public fixed char cAlternateFileName[14];
 		
+		public long Size => (long)nFileSizeHigh << 32 | nFileSizeLow;
+		
 		/// <summary>
 		/// Returns <c>cFileName</c> as string, or null if it's <c>".."</c> or <c>"."</c>.
 		/// </summary>
@@ -653,18 +655,29 @@ static unsafe partial class Api {
 		}
 		
 		/// <summary>
-		/// Returns true if this is a NTFS link (symlink, 2 mount, etc).
+		/// Returns <c>true</c> if this is a link (symlink, mount point, etc).
+		/// Returns <c>null</c> if can't determine. Then call <see cref="IsLink2"/>.
 		/// </summary>
-		public bool IsNtfsLink
-			=> dwFileAttributes.Has(FileAttributes.ReparsePoint) && 0 != (dwReserved0 & 0x20000000);
+		public bool? IsLink {
+			get {
+				if (!dwFileAttributes.Has(FileAttributes.ReparsePoint)) return false;
+				if (dwReserved0 != 0) return 0 != (dwReserved0 & 0x20000000);
+				return null;
+			}
+		}
 		
-		///// <summary>
-		///// Returns nonzero if this is a NTFS link: 1 symlink, 2 mount, 3 other.
-		///// </summary>
-		//public int NtfsLinkKind
-		//	=> dwFileAttributes.Has(FileAttributes.ReparsePoint) && 0 != (dwReserved0 & 0x20000000)
-		//	? dwReserved0 switch { 0xA000000C => 1, 0xA0000003 => 2, _ => 3 }
-		//	: 0;
+		/// <summary>
+		/// Call this if <see cref="IsLink"/> returned <c>null</c>.
+		/// </summary>
+		/// <param name="path">Full path of the file whose info this is.</param>
+		/// <remarks>
+		/// Calls <see cref="FileInfo_.IsLink"/>.
+		/// Next time <c>IsLink</c> will not fail.
+		/// </remarks>
+		public bool IsLink2(string path) {
+			Debug.Assert(dwFileAttributes.Has(FileAttributes.ReparsePoint) && dwReserved0 == 0);
+			return FileInfo_.IsLink(path, out dwReserved0);
+		}
 	}
 	
 	[DllImport("kernel32.dll", EntryPoint = "FindFirstFileW", SetLastError = true)]
@@ -711,25 +724,54 @@ static unsafe partial class Api {
 	internal const uint COPY_FILE_NO_BUFFERING = 0x1000;
 	
 	[DllImport("kernel32.dll", EntryPoint = "CopyFileExW", SetLastError = true)]
-	static extern bool CopyFileEx(string lpExistingFileName, string lpNewFileName, nint lpProgressRoutine, IntPtr lpData, int* pbCancel, uint dwCopyFlags);
+	//static extern bool CopyFileEx(string lpExistingFileName, string lpNewFileName, LPPROGRESS_ROUTINE lpProgressRoutine, void* lpData, int* pbCancel, uint dwCopyFlags);
+	static extern bool CopyFileEx(char* lpExistingFileName, string lpNewFileName, delegate* unmanaged<long, long, long, long, uint, uint, nint, nint, void*, uint> lpProgressRoutine, void* lpData, nint pbCancel, uint dwCopyFlags);
 	
+	//internal delegate uint LPPROGRESS_ROUTINE(long TotalFileSize, long TotalBytesTransferred, long StreamSize, long StreamBytesTransferred, uint dwStreamNumber, uint dwCallbackReason, nint hSourceFile, nint hDestinationFile, void* lpData);
+	
+	/// <summary>
+	/// Calls API <c>CopyFileEx</c>.
+	/// If fails because the destination has readonly or hidden attributes, removes the attributes and retries.
+	/// Also applies a workaround for VMWare.
+	/// </summary>
 	internal static bool CopyFileEx(string lpExistingFileName, string lpNewFileName, uint dwCopyFlags) {
-		if (!CopyFileEx(lpExistingFileName, lpNewFileName, 0, 0, null, dwCopyFlags)) return false;
-		
-		//Workaround for: when copying in Vmware virtual PC from host path like @"\\vmware-host\Shared Folders\...", adds Readonly attribute.
-		//	Also GetFileAttributes[Ex] for the source adds Readonly. But FindFirstFile[Ex] doesn't.
-		if (GetFileAttributes(lpNewFileName, out var a1) && a1.Has(FileAttributes.ReadOnly)) {
-			var h = FindFirstFile(lpExistingFileName, out var d);
-			if (h != -1) {
-				FindClose(h);
-				if (!d.dwFileAttributes.Has(FileAttributes.ReadOnly)) {
-					Debug_.Print("Readonly attribute");
-					SetFileAttributes(lpNewFileName, d.dwFileAttributes);
+		fixed (char* source = lpExistingFileName) {
+			if (CopyFileEx(source, lpNewFileName, &_Progress, source, 0, dwCopyFlags)) return true;
+			if (lastError.code == ERROR_ACCESS_DENIED && (0 == (dwCopyFlags & COPY_FILE_FAIL_IF_EXISTS))) {
+				const FileAttributes badAttr = FileAttributes.ReadOnly | FileAttributes.Hidden;
+				if (GetFileAttributes(lpNewFileName, out var attr) && 0 != (attr & badAttr)) {
+					Debug_.Print($"Removing attributes: {attr & badAttr}");
+					if (Api.SetFileAttributes(lpNewFileName, attr & ~badAttr))
+						return CopyFileEx(source, lpNewFileName, &_Progress, source, 0, dwCopyFlags);
 				}
 			}
 		}
+		return false;
 		
-		return true;
+		//Workaround for: when copying in Vmware VM from host path like @"\\vmware-host\Shared Folders\...", adds Readonly attribute.
+		//	GetFileAttributes[Ex] etc for source. But FindFirstFile[Ex] doesn't.
+		[UnmanagedCallersOnly]
+		unsafe static uint _Progress(long TotalFileSize, long TotalBytesTransferred, long StreamSize, long StreamBytesTransferred, uint dwStreamNumber, uint dwCallbackReason, nint hSourceFile, nint hDestinationFile, void* lpData) {
+			//print.it(TotalBytesTransferred, dwCallbackReason, dwStreamNumber, hSourceFile, hDestinationFile);
+			if (dwCallbackReason == 1 && dwStreamNumber == 1) { //the first callback
+				FILE_BASIC_INFO x = default;
+				if (GetFileInformationByHandleEx(hDestinationFile, FileBasicInfo, &x, sizeof(FILE_BASIC_INFO))) { //5 mcs vs 30 mcs of GetFileAttributes. Slows down by 1% for smallest files.
+					//print.it(x.FileAttributes);
+					if (x.FileAttributes.Has(FileAttributes.ReadOnly)) {
+						var h = FindFirstFile(new((char*)lpData), out var d);
+						if (h != -1) {
+							FindClose(h);
+							if (!d.dwFileAttributes.Has(FileAttributes.ReadOnly)) {
+								//Debug_.Print("Readonly attribute");
+								x.FileAttributes &= ~FileAttributes.ReadOnly;
+								SetFileInformationByHandle(hDestinationFile, FileBasicInfo, &x, sizeof(FILE_BASIC_INFO));
+							}
+						}
+					}
+				}
+			}
+			return 0;
+		}
 	}
 	
 	[DllImport("kernel32.dll", EntryPoint = "DeleteFileW", SetLastError = true)]
@@ -1013,6 +1055,8 @@ static unsafe partial class Api {
 	internal static extern bool DeviceIoControl(IntPtr hDevice, int dwIoControlCode, void* lpInBuffer, int nInBufferSize, void* lpOutBuffer, int nOutBufferSize, out int lpBytesReturned, nint lpOverlapped = 0);
 	
 	internal const int IOCTL_STORAGE_QUERY_PROPERTY = 0x2D1400;
+	internal const int FSCTL_GET_REPARSE_POINT = 0x900A8;
+	internal const int MAXIMUM_REPARSE_DATA_BUFFER_SIZE = 0x4000;
 	
 	internal struct STORAGE_PROPERTY_QUERY {
 		public int PropertyId;

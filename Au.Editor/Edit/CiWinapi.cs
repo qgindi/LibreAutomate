@@ -23,7 +23,7 @@ class CiWinapi {
 		Debug.Assert(IsWinapiClassSymbol(typeSym));
 		
 		//At first read from database and write to a temp binary file. Reading from it is ~2 times faster than from database.
-		if (s_tempFile == null || !filesystem.GetTime_(s_tempFile, out var t1) || !filesystem.GetTime_(EdDatabases.WinapiFile, out var t2) || t2 > t1) {
+		if (s_tempFile == null || !FileInfo_.GetWriteTime(s_tempFile, out var t1) || !FileInfo_.GetWriteTime(EdDatabases.WinapiFile, out var t2) || t2 > t1) {
 			s_tempFile = folders.ThisAppTemp + "winapi.bin";
 			using var w = new BinaryWriter(File.Create(s_tempFile));
 			using var db = EdDatabases.OpenWinapi();

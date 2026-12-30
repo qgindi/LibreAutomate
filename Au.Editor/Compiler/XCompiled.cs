@@ -53,7 +53,7 @@ partial class Compiler {
 			}
 			//print.it(asmFile);
 			
-			if (!filesystem.GetTime_(asmFile, out var asmTime)) return false;
+			if (!FileInfo_.GetWriteTime(asmFile, out var asmTime)) return false;
 			
 			if (_IsFileModified(f)) return false;
 			
@@ -138,10 +138,10 @@ partial class Compiler {
 			bool _IsFileModified(FileNode f_) => _IsFileModified2(f_.FilePath);
 			
 			bool _IsFileModified2(string path_) {
-				if (!filesystem.GetProp_(path_, out var prop_)) return true;
-				Debug.Assert(!prop_.attr.Has(FileAttributes.Directory));
+				if (!FileInfo_.GetProps(path_, out var prop_)) return true;
+				Debug.Assert(!prop_.attributes.Has(FileAttributes.Directory));
 				//print.it(prop_.LastWriteTimeUtc, asmDate);
-				if (prop_.time > asmTime) return true;
+				if (prop_.timeWritten > asmTime) return true;
 				return false;
 			}
 		}

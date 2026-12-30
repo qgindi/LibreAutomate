@@ -808,7 +808,7 @@ class MetaComments {
 			else _ErrorV($"file '{s}' does not exist in this workspace");
 			return null;
 		}
-		int v = filesystem.exists(s = f.FilePath, true);
+		int v = filesystem.exists(s = f.FilePath);
 		if (v != (f.IsFolder ? 2 : 1)) { _ErrorV("file does not exist: " + s); return null; }
 		
 		if (_flags.Has(MCFlags.Export) && s0.Contains('\\')) { _ErrorV($"must be <c green>{Path2.GetName(s0)}<>. Path would be invalid when imported elsewhere."); return null; }
@@ -819,7 +819,7 @@ class MetaComments {
 	public static FileNode FindFile(FileNode fRelativeTo, string metaValue, FNFind kind) {
 		var f = fRelativeTo.FindRelative(true, metaValue, kind);
 		if (f != null) {
-			int v = filesystem.exists(f.FilePath, true);
+			int v = filesystem.exists(f.FilePath);
 			if (v != (f.IsFolder ? 2 : 1)) return null;
 		}
 		return f;

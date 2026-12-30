@@ -322,7 +322,7 @@ public partial class KMenuCommands {
 		}
 		
 		var a = _LoadFile(DefaultFile); if (a == null) return null;
-		var ac = UserFile != null && filesystem.exists(UserFile, true).File ? _LoadFile(UserFile) : null;
+		var ac = UserFile != null && filesystem.exists(UserFile).File ? _LoadFile(UserFile) : null;
 		
 		if (ac != null) { //replace a elements with elements that exist in ac. If some toolbar does not exist there, use default.
 			for (int i = 0; i < a.Length; i++) {

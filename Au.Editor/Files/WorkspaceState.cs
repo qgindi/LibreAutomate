@@ -232,7 +232,7 @@ class WorkspaceState : IDisposable {
 			void _ConvertOldDb() {
 				if (miscInfo.isChildSession) return;
 				var dbFile = _model.WorkspaceDirectory + @"\state.db";
-				if (filesystem.exists(dbFile, true)) {
+				if (filesystem.exists(dbFile)) {
 					try {
 						using (var db = new sqlite(dbFile, SLFlags.SQLITE_OPEN_READONLY)) {
 							//using (var p = db.Statement("SELECT * FROM _misc")) { } //never mind open/expanded/top/pos. Convert just folding.
@@ -282,7 +282,7 @@ class WorkspaceState : IDisposable {
 			uint id = f.Id;
 			byte[] b = null;
 			var file = $@"{f.Model.WorkspaceDirectory}\.state{(miscInfo.isChildSession ? @"\pip" : null)}\folding";
-			if (filesystem.exists(file, useRawPath: true)) {
+			if (filesystem.exists(file)) {
 				try {
 					b = filesystem.loadBytes(file);
 					//find byte 0 followed by 7-bit-encoded id. There are no other byte 0, because: an id cannot be 0; a line delta cannot be 0.

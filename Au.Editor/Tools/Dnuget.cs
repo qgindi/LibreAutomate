@@ -195,7 +195,7 @@ class DNuget : KDialogWindow {
 				string c_targetFramework = $"<TargetFramework>net{Environment.Version.ToString(2)}-windows</TargetFramework>";
 				const string c_assemblyName = "<AssemblyName>___</AssemblyName>"; //without this, usually error if the folder name == a dll name, because the main dll name was the same.
 				const string c_allowMissingPacksDir = "<AllowMissingPrunePackageData>true</AllowMissingPrunePackageData>"; //.NET 10 SDK requires the `packs` dir by default. The error description says add this if the dir is missing.
-				if (!filesystem.exists(path, true)) {
+				if (!filesystem.exists(path)) {
 					writeProjText = $"""
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
@@ -504,8 +504,8 @@ class DNuget : KDialogWindow {
 					}
 					if (d.TryGetValue(name, out var ppath)) {
 #if DEBUG
-						filesystem.GetProp_(ppath, out var u1);
-						filesystem.GetProp_(path, out var u2);
+						FileInfo_.GetProps(ppath, out var u1);
+						FileInfo_.GetProps(path, out var u2);
 						if (u2.size != u1.size) Debug_.Print($"<c orange>\t{name}<>\n\t\t{u1.size}  {ppath}\n\t\t{u2.size}  {path}");
 						bool e1 = filesystem.exists(ppath.ReplaceAt(^3..^1, "xm")), e2 = filesystem.exists(path.ReplaceAt(^3..^1, "xm"));
 						Debug_.PrintIf(e2 != e1, "no xml");
@@ -513,12 +513,12 @@ class DNuget : KDialogWindow {
 						continue;
 					}
 					var path2 = folderPath + "\\" + name;
-					if (filesystem.GetProp_(path2, out var p1) && filesystem.GetProp_(path, out var p2) && p1 == p2) continue;
+					if (FileInfo_.GetProps(path2, out var p1) && FileInfo_.GetProps(path, out var p2) && p1 == p2) continue;
 					d.Add(name, path);
 					if (refDir == null) filesystem.createDirectory(refDir = folderPath + @"\_ref");
 					filesystem.copyTo(path, refDir);
 					var docPath = path.ReplaceAt(^3..^1, "xm");
-					if (filesystem.exists(docPath, useRawPath: true)) filesystem.copyTo(docPath, refDir);
+					if (filesystem.exists(docPath)) filesystem.copyTo(docPath, refDir);
 				}
 			}
 			return d;
@@ -1072,7 +1072,7 @@ class DNuget : KDialogWindow {
 		var cacheDir = folders.ThisAppDataLocal + "nugetIcons";
 		
 		try {
-			if (filesystem.exists(cacheDir, true).Directory) {
+			if (filesystem.exists(cacheDir).Directory) {
 				if (useCache) {
 					var df = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 					foreach (var v in filesystem.list(cacheDir, "*.png|*.jpg|*.ico|*.a").Files) df[Path2.GetNameNoExt(v)] = v;

@@ -36,7 +36,7 @@ public sealed class IconImageCache : IDisposable {
 		/// If the index file for this DPI still not loaded, loads it into <c>dNameHash</c>.
 		/// </summary>
 		public void LoadIndexFile() {
-			if (dNameHash == null && filesystem.exists(indexFile, useRawPath: true)) {
+			if (dNameHash == null && filesystem.exists(indexFile)) {
 				try {
 					bool save = false;
 					Dictionary<string, Hash.MD5Result> d = new(StringComparer.OrdinalIgnoreCase);
@@ -220,7 +220,7 @@ public sealed class IconImageCache : IDisposable {
 							return b;
 						}
 						catch (Exception e1) { Debug_.PrintIf(filesystem.exists(path), e1); }
-					} else if (!useExt && !isImage && !isStore && !imageKey.Ends(".exe") && !imageKey.Ends(".lnk") && Path2.IsFullPath(imageSource) && filesystem.exists(imageSource, useRawPath: true).File) {
+					} else if (!useExt && !isImage && !isStore && !imageKey.Ends(".exe") && !imageKey.Ends(".lnk") && Path2.IsFullPath(imageSource) && filesystem.exists(imageSource).File) {
 						var ext = Path.GetExtension(imageKey);
 						bool noExt = ext.Length == 0;
 						if (noExt) ext = ".#"; //will get the icon of unknown file types
@@ -308,7 +308,7 @@ public sealed class IconImageCache : IDisposable {
 		var verPath = _dir + @"\version.txt";
 		try {
 			var sNew = osVersion.onaString;
-			if (filesystem.exists(verPath, useRawPath: true)) {
+			if (filesystem.exists(verPath)) {
 				var sOld = filesystem.loadText(verPath);
 				if (sNew == sOld) return;
 				_ClearFiles();
@@ -368,7 +368,7 @@ public sealed class IconImageCache : IDisposable {
 	void _ClearFiles() => _ClearFiles(_dir);
 	
 	static void _ClearFiles(string dir) {
-		if (dir == null || !filesystem.exists(dir, true).Directory) return;
+		if (dir == null || !filesystem.exists(dir).Directory) return;
 		try {
 			bool deletedAll = true;
 			foreach (var v in Directory.GetFiles(dir, "*.dpi")) deletedAll &= Api.DeleteFile(v);

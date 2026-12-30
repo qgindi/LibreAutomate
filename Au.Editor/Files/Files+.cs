@@ -129,7 +129,7 @@ class RepairWorkspace {
 				if (f.IsLink) continue;
 				if (f.IsFolder) {
 					_Biggest(f);
-				} else if (filesystem.GetProp_(f.FilePath, out var p) && p.size >= 50 * 1024) {
+				} else if (FileInfo_.GetProps(f.FilePath, out var p) && p.size >= 50 * 1024) {
 					biggest.Add((p.size, f));
 				}
 			}

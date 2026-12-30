@@ -37,7 +37,7 @@ public class FLQuery {
 	/// <exception cref="UnauthorizedAccessException">A directory is inaccessible. See <see cref="FLFlags.IgnoreInaccessible"/>.</exception>
 	/// <exception cref="IOException">Failed.</exception>
 	/// <remarks>
-	/// For NTFS links (symbolic links, mount points etc) gets link info, not target info.
+	/// For links (symbolic links, mount points etc) gets link info, not target info.
 	/// 
 	/// When enumerating recursively, the order of results is depth-first (each directory is immediately followed by all its descendants).
 	/// </remarks>
@@ -68,8 +68,11 @@ public class FLQuery {
 					bool include = isDir != files;
 					bool recurse = isDir;
 					if (recurse) {
-						if (!_flags.Has(FLFlags.RecurseFollowLinks) && f.IsLink) recurse = false;
-						else if (skipSome && depth == 0 && f.Attributes.Has(FileAttributes.Hidden | FileAttributes.System) && f.Name.Eqi("$Recycle.Bin")) recurse = false;
+						if (!_flags.Has(FLFlags.RecurseFollowLinks)) {
+							if (f.IsLink ?? f.IsLink2(Path.Join(pathStack.Path, f.Name))) recurse = false;
+						} else if (skipSome && depth == 0 && f.Attributes.Has(FileAttributes.Hidden | FileAttributes.System)) {
+							if (f.Name.Eqi("$Recycle.Bin")) recurse = false;
+						}
 					}
 					
 					if (!(include | recurse)) continue;
@@ -219,7 +222,7 @@ public class FLQuery {
 		public bool Init(string directory, FLFlags flags, PathStack_ pathStack) {
 			_pathStack = pathStack;
 			var s = Path2.PrefixLongPathIfNeed(directory);
-			var h = Api.CreateFile(s, Api.FILE_LIST_DIRECTORY, Api.CFShare.READ | Api.CFShare.WRITE | Api.CFShare.DELETE, Api.CF.OPEN_EXISTING, Api.FILE_FLAG_BACKUP_SEMANTICS);
+			var h = Api.CreateFile(s, Api.FILE_LIST_DIRECTORY, Api.CFShare.ALL, Api.CF.OPEN_EXISTING, Api.FILE_FLAG_BACKUP_SEMANTICS);
 			return _Init(true, h, flags);
 		}
 		
@@ -235,9 +238,9 @@ public class FLQuery {
 			_flags = flags;
 			if (h.Is0) {
 				var error = lastError.code;
-				if (lastError.IsFileNotFoundError_(error)) {
+				if (lastError.IsFileNotFound_(error)) {
 					if (!isRoot) return false;
-					throw new DirectoryNotFoundException($"Directory not found: {_pathStack.Path}") { HResult = unchecked((int)0x80070000 | (error & 0xFFFF)) };
+					throw new DirectoryNotFoundException($"Directory not found: '{_pathStack.Path}'.") { HResult = unchecked((int)0x80070000 | (error & 0xFFFF)) };
 				} else if (!isRoot && error is Api.ERROR_DIRECTORY or Api.ERROR_NOT_READY) return false;
 				_ThrowIfCannotContinue(error);
 				return false;
@@ -248,8 +251,8 @@ public class FLQuery {
 		}
 		
 		void _ThrowIfCannotContinue(int error) {
-			if (error != Api.ERROR_ACCESS_DENIED) throw new IOException($"{lastError.messageFor(error)}  Directory: {_pathStack.Path}", error);
-			if (!_flags.Has(FLFlags.IgnoreInaccessible)) throw new UnauthorizedAccessException($"Access denied to directory: {_pathStack.Path}");
+			if (error != Api.ERROR_ACCESS_DENIED) throw new IOException($"{lastError.messageFor(error)}  Directory: '{_pathStack.Path}'.", error);
+			if (!_flags.Has(FLFlags.IgnoreInaccessible)) throw new UnauthorizedAccessException($"Access denied to directory: '{_pathStack.Path}'.");
 		}
 		
 		public bool MoveNext() {
@@ -274,6 +277,7 @@ public class FLQuery {
 			}
 			
 			if (_f->IsDirectory && _f->Name is "." or "..") goto next;
+			if (_flags.Has(FLFlags.SkipReparsePoints) && _f->Attributes.Has(FileAttributes.ReparsePoint)) goto next;
 			if (_flags.Has(FLFlags.SkipHidden) && _f->Attributes.Has(FileAttributes.Hidden)) goto next;
 			if (_flags.Has(FLFlags.SkipHiddenSystem) && _f->Attributes.Has(FileAttributes.Hidden | FileAttributes.System)) goto next;
 			
@@ -453,7 +457,7 @@ public unsafe ref struct FLEntry {
 	/// <remarks>
 	/// To get the link target: <see cref="filesystem.more.getFinalPath"/>.
 	/// </remarks>
-	public bool IsLink => d.f->IsLink;
+	public bool IsLink => d.f->IsLink ?? d.f->IsLink2(Path.ToString());
 	
 	/// <summary>
 	/// Attributes.
@@ -473,7 +477,14 @@ public unsafe ref struct FLEntry {
 	/// <summary>
 	/// Size of extended attributes, or reparse point tag (if <see cref="FileAttributes.ReparsePoint"/>).
 	/// </summary>
-	public uint EaInfo => d.f->EaSize;
+	public uint EaInfo {
+		get {
+			uint r = d.f->EaSize;
+			if (r != 0 || !Attributes.Has(FileAttributes.ReparsePoint)) return r;
+			_ = IsLink; //sets EaSize
+			return d.f->EaSize;
+		}
+	}
 	
 	/// <summary>
 	/// Time when the file was created. See <see cref="DateTime.FromFileTimeUtc"/>.
@@ -527,6 +538,7 @@ public class FLFile {
 	ushort _nameOffset, _relativeOffset, _depth;
 	bool _isLink;
 	FileAttributes _attr;
+	_UnionFiletimeDatetime _timeCreated, _timeWritten;
 	
 	///
 	public FLFile(in FLEntry e) {
@@ -537,14 +549,19 @@ public class FLFile {
 		_isLink = e.IsLink;
 		_attr = e.Attributes;
 		Size = e.Size;
-		CreationTimeUtc = DateTime.FromFileTimeUtc(e.CreationTimeUtc);
-		LastWriteTimeUtc = DateTime.FromFileTimeUtc(e.LastWriteTimeUtc);
+		_timeCreated = new(e.CreationTimeUtc);
+		_timeWritten = new(e.LastWriteTimeUtc);
 	}
 	
 	/// <summary>
 	/// Full path.
 	/// </summary>
 	public string Path => _path;
+	
+	/// <summary>
+	/// <c>Path2.PrefixLongPathIfNeed(Path)</c>.
+	/// </summary>
+	internal string LongPath_ => Path2.PrefixLongPathIfNeed(_path);
 	
 	/// <summary>
 	/// Filename.
@@ -555,7 +572,7 @@ public class FLFile {
 	/// Relative path.
 	/// </summary>
 	public string RelativePath => _relativePath ??= _relativeOffset == _nameOffset ? Name : _path[_relativeOffset..];
-
+	
 	/// <summary>
 	/// File name extension, like ".txt". Returns "" if no extension.
 	/// </summary>
@@ -572,7 +589,7 @@ public class FLFile {
 	public bool IsDirectory => _attr.Has(FileAttributes.Directory);
 	
 	/// <summary>
-	/// Returns <c>true</c> if it's a NTFS link (symbolic link, mount point etc).
+	/// Returns <c>true</c> if it's a link (symbolic link, mount point etc).
 	/// </summary>
 	public bool IsLink => _isLink;
 	
@@ -599,16 +616,6 @@ public class FLFile {
 	public long Size { get; }
 	
 	/// <summary>
-	/// Time when the file was created.
-	/// </summary>
-	public DateTime CreationTimeUtc { get; }
-	
-	/// <summary>
-	/// Last time data was written to the file.
-	/// </summary>
-	public DateTime LastWriteTimeUtc { get; }
-	
-	/// <summary>
 	/// Implicit conversion to string. Returns full path.
 	/// </summary>
 	public static implicit operator string(FLFile p) => p._path;
@@ -617,6 +624,51 @@ public class FLFile {
 	/// Returns full path.
 	/// </summary>
 	public override string ToString() => _path;
+	
+	/// <summary>
+	/// Time when the file was created.
+	/// </summary>
+	public DateTime CreationTimeUtc => _timeCreated.GetDT();
+	
+	/// <summary>
+	/// Last time data was written to the file.
+	/// </summary>
+	public DateTime LastWriteTimeUtc => _timeWritten.GetDT();
+	
+	/// <summary>
+	/// Gets the last write time as the original FILETIME.
+	/// <c>LastWriteTimeUtc</c> must not be used before.
+	/// </summary>
+	/// <exception cref="InvalidOperationException"><c>LastWriteTimeUtc</c> used before.</exception>
+	internal long LastWriteTimeUtcFT_ => _timeWritten.GetFT();
+	
+	/// <summary>
+	/// This union is used to avoid conversion from FILETIME to DateTime when the time is never used.
+	/// The time fields are rarely used. The conversion is quite expensive because of the leap second setting.
+	/// Tested: immediate conversion of the 2 times take 2% of the total time of a recursive enumeration of 1000 files.
+	/// </summary>
+	[StructLayout(LayoutKind.Explicit)]
+	struct _UnionFiletimeDatetime(long ft) {
+		[FieldOffset(0)] ulong _ft = (ulong)ft | c_isFT;
+		[FieldOffset(0)] DateTime _dt;
+		
+		const ulong c_isFT = 0xC0000000_00000000UL; //UTC and local time flags in DateTime
+		
+		public DateTime GetDT() {
+			ulong ft = _ft;
+			if ((ft & c_isFT) == c_isFT) {
+				_dt = DateTime.FromFileTimeUtc((long)(ft & ~c_isFT));
+				Debug.Assert((_ft & c_isFT) != c_isFT);
+			}
+			return _dt;
+		}
+		
+		public long GetFT() {
+			ulong ft = _ft;
+			if ((ft & c_isFT) != c_isFT) throw new InvalidOperationException();
+			return (long)(ft & ~c_isFT);
+		}
+	}
 }
 
 /// <summary>
@@ -651,4 +703,10 @@ public enum FLFlags {
 	/// Don't throw exception when fails to enumerate the directory or a subdirectory because of its security settings.
 	/// </summary>
 	IgnoreInaccessible = 16,
+	
+	/// <summary>
+	/// Skip files and subdirectories (and their descendants) that have <c>ReparsePoint</c> attribute.
+	/// Links have this attribute, therefore this flag is incompatible with flag <c>RecurseFollowLinks</c>. Some non-link files also have this attribute.
+	/// </summary>
+	SkipReparsePoints = 32,
 }

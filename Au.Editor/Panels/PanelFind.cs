@@ -813,7 +813,7 @@ This setting also is used by 'Find references' etc.
 				files = files
 					.OrderBy(o => o != Panels.Editor.ActiveDoc.EFile) //prefer the active doc
 					.ThenBy(o => o.IsLink) //then non-link
-					.DistinctBy(o => { filesystem.more.getFileId(o.FilePath, out var u); return u; })
+					.DistinctBy(o => o.FilePath, StringComparer.OrdinalIgnoreCase)
 					.ToList();
 			}
 			break;
@@ -901,7 +901,7 @@ This setting also is used by 'Find references' etc.
 	
 	static _RecentItem[] _RecentLoad(bool replace) {
 		var file = _RecentFile(replace);
-		var x = filesystem.exists(file, true).File ? csvTable.load(file) : null;
+		var x = filesystem.exists(file).File ? csvTable.load(file) : null;
 		if (x == null) return null;
 		var a = new _RecentItem[x.RowCount];
 		for (int i = 0; i < a.Length; i++) {
@@ -941,7 +941,7 @@ This setting also is used by 'Find references' etc.
 		c.Items.Add("Edit saved searches");
 		c.Items.Add(new Separator());
 		
-		if (filesystem.exists(file, true).File) {
+		if (filesystem.exists(file).File) {
 			var x = csvTable.load(file); //note: no try/catch. If bad format, shows an exception mesage box with error description.
 			if (x.ColumnCount < 4) x.ColumnCount = 4;
 			foreach (var r in x.Rows) if (r[0].NE()) r[0] = r[2]?.Limit(200);
@@ -970,7 +970,7 @@ This setting also is used by 'Find references' etc.
 				b.Window.ShowInTaskbar = false;
 				if (!b.ShowDialog(App.Wmain)) return;
 				
-				var x = filesystem.exists(file, true).File ? csvTable.load(file) : new();
+				var x = filesystem.exists(file).File ? csvTable.load(file) : new();
 				if (x.ColumnCount < 4) x.ColumnCount = 4;
 				//if (x.RowCount == 0) { x.AddRow(); x.AddRow("CSV: name, options, findText, replaceText"); } //no, just adds noise
 				string name = tName.Text.NullIfEmpty_(), text = ttf.findText, options = ttf.OptionsString(cInFiles.IsChecked ? 1 : 0);

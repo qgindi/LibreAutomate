@@ -358,14 +358,14 @@ partial class FilesModel {
 					case WatcherChangeTypes.Renamed:
 						if (x.e is RenamedEventArgs re) {
 							var itemPathOld = x.fw.FolderItemPathBS + re.OldName;
-							if (_model.FindByItemPath(itemPathOld) is { } fr && _model.FindByItemPath(x.itemPath) is null && !filesystem.exists(re.OldFullPath, true) && filesystem.exists(re.FullPath, true)) {
+							if (_model.FindByItemPath(itemPathOld) is { } fr && _model.FindByItemPath(x.itemPath) is null && !filesystem.exists(re.OldFullPath) && filesystem.exists(re.FullPath)) {
 								fr.FileRename(Path2.GetName(re.Name), syncing: true);
 								print.it($"<><lc #FFFFB9>Renamed: {fr.SciLink(true)} (was {Path2.GetName(re.OldName)})<>");
 							}
 						}
 						break;
 					case WatcherChangeTypes.Deleted:
-						if (_model.FindByItemPath(x.itemPath) is { } fd && !filesystem.exists(x.e.FullPath, true)) {
+						if (_model.FindByItemPath(x.itemPath) is { } fd && !filesystem.exists(x.e.FullPath)) {
 							print.it($"<><lc #FFFFB9>Deleted: {fd.ItemPath}{(fd.IsFolder ? "  (folder)" : null)}<>");
 							_model.Delete_(fd, syncing: 2);
 						}

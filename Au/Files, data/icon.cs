@@ -151,7 +151,7 @@ namespace Au {
 				if (extractFromFile || ext > 0) {
 					var v = _Load(file, size, index);
 					if (v != null || extractFromFile) return v;
-					switch (filesystem.exists(file, true)) {
+					switch (filesystem.exists(file)) {
 					case 0:
 						return null;
 					case 1:

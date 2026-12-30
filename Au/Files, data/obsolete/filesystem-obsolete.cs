@@ -31,10 +31,10 @@ namespace Au {
 		/// 
 		/// The paths that this function gets are normalized, ie may not start with exact <i>directoryPath</i> string. Expanded environment variables (see <see cref="Path2.Expand"/>), <c>".."</c>, DOS path etc. Paths longer than <see cref="Path2.MaxSafeDirectoryPathLength"/> have <c>@"\\?\"</c> prefix (see <see cref="Path2.PrefixLongPathIfNeed"/>).
 		/// 
-		/// For NTFS links (symbolic links, mount points) gets link info, not target info.
+		/// For links (symbolic links, mount points) gets link info, not target info.
 		/// 
 		/// These errors are ignored:
-		/// 1. Missing target directory of a NTFS link.
+		/// 1. Missing target directory of a link.
 		/// 2. If used flag <see cref="FEFlags.IgnoreInaccessible"/> - access denied.
 		/// 
 		/// When an error is ignored, the function works as if that [sub]directory is empty; does not throw exception and does not call <i>errorHandler</i>.
@@ -99,10 +99,10 @@ namespace Au {
 							case Api.ERROR_ACCESS_DENIED:
 								itsOK = 0 != (flags & FEFlags.IgnoreInaccessible);
 								break;
-							case Api.ERROR_PATH_NOT_FOUND: //the directory not found, or NTFS link target directory is missing
+							case Api.ERROR_PATH_NOT_FOUND: //the directory not found, or link target directory is missing
 							case Api.ERROR_DIRECTORY: //it is file, not directory. Error text is "The directory name is invalid".
 							case Api.ERROR_BAD_NETPATH: //eg \\COMPUTER\MissingFolder
-								if (stack.Count == 0 && !exists(path, true).Directory)
+								if (stack.Count == 0 && !exists(path).Directory)
 									throw new DirectoryNotFoundException($"Directory not found: '{path}'. {lastError.messageFor(ec)}");
 								//itsOK = (attr & Api.FILE_ATTRIBUTE_REPARSE_POINT) != 0;
 								itsOK = true; //or maybe the subdirectory was deleted after we retrieved it
@@ -164,7 +164,7 @@ namespace Au {
 						int inc = dirFilter != null ? dirFilter(r) : (flags.Has(FEFlags.OnlyFiles) ? 0 : 1) | (flags.Has(FEFlags.AllDescendants) ? 2 : 0);
 						if (0 != (1 & inc)) yield return r;
 						if (0 == (2 & inc)) continue;
-						if (!flags.Has(FEFlags.RecurseNtfsLinks) && d.IsNtfsLink) continue;
+						if (!flags.Has(FEFlags.RecurseNtfsLinks)) if (d.IsLink ?? d.IsLink2(fullPath)) continue;
 						
 						stack.Push(new _EDStackEntry() { hfind = hfind, path = path });
 						hfind = default; path = fullPath;
@@ -251,7 +251,7 @@ namespace Au.Types {
 		AllDescendants = 1,
 		
 		/// <summary>
-		/// Also enumerate target directories of NTFS links, such as symbolic links and mount points. Use with <c>AllDescendants</c>.
+		/// Also enumerate target directories of links, such as symbolic links and mount points. Use with <c>AllDescendants</c>.
 		/// </summary>
 		RecurseNtfsLinks = 2,
 		
@@ -308,11 +308,14 @@ namespace Au.Types {
 			Name = name;
 			FullPath = fullPath;
 			Attributes = d.dwFileAttributes;
-			Size = (long)d.nFileSizeHigh << 32 | d.nFileSizeLow;
+			Size = d.Size;
 			LastWriteTimeUtc = DateTime.FromFileTimeUtc(d.ftLastWriteTime); //fast, sizeof 8
 			CreationTimeUtc = DateTime.FromFileTimeUtc(d.ftCreationTime);
 			_level = (short)level;
-			ReparseTag = d.dwReserved0;
+			
+			uint reparseTag = d.dwReserved0;
+			if (d.dwFileAttributes.Has(FileAttributes.ReparsePoint) && reparseTag == 0) FileInfo_.IsLink(fullPath, out reparseTag);
+			ReparseTag = reparseTag;
 		}
 		
 		/// <summary>
@@ -345,7 +348,7 @@ namespace Au.Types {
 		public FileAttributes Attributes { get; }
 		
 		/// <summary>
-		/// It is a directory. Or a NTFS link to a directory (see <see cref="IsNtfsLink"/>).
+		/// It is a directory. Or a link to a directory (see <see cref="IsNtfsLink"/>).
 		/// </summary>
 		public bool IsDirectory { get { return (Attributes & FileAttributes.Directory) != 0; } }
 		
@@ -360,7 +363,7 @@ namespace Au.Types {
 		short _level;
 		
 		/// <summary>
-		/// It is a NTFS link, such as symbolic link or mount point. Don't confuse with shell links (shortcuts).
+		/// It is a link, such as symbolic link or mount point. Don't confuse with shell links (shortcuts).
 		/// </summary>
 		public bool IsNtfsLink => Attributes.Has(FileAttributes.ReparsePoint) && 0 != (ReparseTag & 0x20000000);
 		

@@ -74,9 +74,9 @@ void _ExitEditor() {
 bool _CopyAuCppDllIfNeed(string platform, bool editor) {
 	string config = args[1];
 	if (editor && config == "Debug") { //sometimes Cpp project config is Release when solution config is Debug. Pick the newer dll.
-		filesystem.GetProp_($@"{solutionDirBS}Cpp\bin\Debug\{platform}\AuCpp.dll", out var pd);
-		filesystem.GetProp_($@"{solutionDirBS}Cpp\bin\Release\{platform}\AuCpp.dll", out var pr);
-		if (pr.time > pd.time) config = "Release";
+		FileInfo_.GetWriteTime($@"{solutionDirBS}Cpp\bin\Debug\{platform}\AuCpp.dll", out var td);
+		FileInfo_.GetWriteTime($@"{solutionDirBS}Cpp\bin\Release\{platform}\AuCpp.dll", out var tr);
+		if (tr > td) config = "Release";
 	}
 
 	string src = $@"{solutionDirBS}Cpp\bin\{config}\{platform}\AuCpp.dll";

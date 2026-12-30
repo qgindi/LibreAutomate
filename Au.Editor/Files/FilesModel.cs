@@ -77,7 +77,7 @@ partial class FilesModel {
 			Environment.SetEnvironmentVariable("dll", DllDirectory);
 			
 			var dirDel = TempDirectory + @"\delete";
-			if (filesystem.exists(dirDel, true)) filesystem.delete(dirDel, FDFlags.CanFail);
+			if (filesystem.exists(dirDel)) filesystem.delete(dirDel, FDFlags.CanFail);
 		}
 		_initedFully = true;
 		
@@ -939,7 +939,7 @@ partial class FilesModel {
 		foreach (var f in a) {
 			var path = f.FilePath;
 			if (how is 3 or 4) {
-				var e = filesystem.exists(path, useRawPath: true);
+				var e = filesystem.exists(path);
 				if (!e) { print.it(f.IsFolder ? "The folder does not exist" : "The file does not exist"); continue; }
 			}
 			
@@ -1434,8 +1434,8 @@ partial class FilesModel {
 				var (nf1, nd1, nc1) = dontPrint ? default : _CountFilesFolders();
 				
 				foreach (var path in a) {
-					var g = filesystem.exists(path, true);
-					if (!g.Exists || g.IsNtfsLink) continue;
+					var g = filesystem.exists(path);
+					if (!g.Exists || g.IsLink) continue;
 					bool isDir = g.Directory;
 					
 					FileNode k;
@@ -1550,7 +1550,7 @@ partial class FilesModel {
 	/// </summary>
 	public FileNode ImportFileFromWorkspaceDir(string path, FNInsertPos ipos) {
 		try { //probably nothing can throw here, but anyway
-			if (!filesystem.exists(path, useRawPath: true).File) return null;
+			if (!filesystem.exists(path).File) return null;
 			if (FindByFilePath(path) is { } f1) return f1.IsFolder ? null : f1;
 			var R = new FileNode(this, Path2.GetName(path), path, isDir: false);
 			R.AddToTree(ipos);
@@ -1563,7 +1563,7 @@ partial class FilesModel {
 	
 	FileNode _SyncImportFromWorkspaceDir(string path, string itemPath) {
 		try { //probably nothing can throw here, but anyway
-			var exists = filesystem.exists(path, true);
+			var exists = filesystem.exists(path);
 			if (exists && !exists.Attributes.Has(FileAttributes.Hidden | FileAttributes.System) && FindByItemPath(itemPath) is null) {
 				var parentItemPath = Path2.GetDirectory(itemPath);
 				var parent = parentItemPath.Length > 0 ? FindByItemPath(parentItemPath) : Root;
